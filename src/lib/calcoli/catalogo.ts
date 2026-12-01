@@ -3,10 +3,9 @@
  *
  * Per ora i valori sono scritti qui (o inseriti a mano nella pagina).
  * In futuro arriveranno dal magazzino: basterà sostituire il contenuto di
- * `trovaLastra` con una chiamata all'API del magazzino, senza toccare i calcoli.
+ * `elencoLastre` / `trovaLastra` con una chiamata all'API del magazzino,
+ * senza toccare i calcoli.
  */
-
-import type { ParametriParete } from "./parete";
 
 export type Lastra = {
   nome: string;
@@ -14,23 +13,31 @@ export type Lastra = {
   larghezzaM: number;
   /** Altezza (m) */
   altezzaM: number;
+  /** Spessore (mm) */
+  spessoreMm: number;
 };
 
-/** Lastra di esempio: 1,20 x 2,50 m = 3 mq (il valore di base usato finora). */
 export const LASTRA_STANDARD: Lastra = {
-  nome: "Lastra standard 1,20 x 2,50",
+  nome: "Standard 1,20 x 2,50 m, 12,5 mm",
   larghezzaM: 1.2,
   altezzaM: 2.5,
+  spessoreMm: 12.5,
 };
+
+/** Lastre di esempio: potranno arrivare dal magazzino. */
+export const LASTRE_PREDEFINITE: Lastra[] = [
+  LASTRA_STANDARD,
+  { nome: "1,20 x 2,00 m, 12,5 mm", larghezzaM: 1.2, altezzaM: 2.0, spessoreMm: 12.5 },
+  { nome: "1,20 x 3,00 m, 12,5 mm", larghezzaM: 1.2, altezzaM: 3.0, spessoreMm: 12.5 },
+  { nome: "1,20 x 2,50 m, 15 mm", larghezzaM: 1.2, altezzaM: 2.5, spessoreMm: 15 },
+  { nome: "1,20 x 2,50 m, 18 mm", larghezzaM: 1.2, altezzaM: 2.5, spessoreMm: 18 },
+];
 
 export const superficieLastraMq = (l: Lastra) => l.larghezzaM * l.altezzaM;
 
-/** Riempie i parametri della parete con i dati di una lastra del magazzino. */
-export function parametriConLastra(
-  base: ParametriParete,
-  lastra: Lastra,
-): ParametriParete {
-  return { ...base, superficieLastraMq: superficieLastraMq(lastra) };
+/** Qui in futuro: elenco delle lastre del magazzino (API). Per ora restituisce quelle di esempio. */
+export async function elencoLastre(): Promise<Lastra[]> {
+  return LASTRE_PREDEFINITE;
 }
 
 /** Qui in futuro: cerca la lastra nel magazzino (API). Per ora restituisce quella standard. */

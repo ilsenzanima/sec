@@ -8,6 +8,18 @@ const tools = [
     pronto: true,
   },
   {
+    href: "/controparete",
+    title: "Controparete in cartongesso",
+    text: "Rivestimento di un muro esistente: profili, lastre, viti, lana e stucco.",
+    pronto: true,
+  },
+  {
+    href: "/controsoffitto",
+    title: "Controsoffitto in cartongesso",
+    text: "Profili, pendini, lastre e viti per sistemi D111 e D112.",
+    pronto: true,
+  },
+  {
     href: "/lastre",
     title: "Lastre",
     text: "Calcola quante lastre servono per pareti e controsoffitti.",

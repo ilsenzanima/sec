@@ -41,6 +41,11 @@ In locale vanno in `.env.local`; su Vercel in Project > Settings > Environment V
 - `src/middleware.ts`: protegge le pagine e rimanda al login se non sei autenticato
 - `src/app/login`: pagina di login e azioni di login/logout
 - `src/app/(dashboard)`: pagine protette (home, Lastre, Viti e struttura)
-- `src/app/(dashboard)/parete`: strumento di calcolo della parete in cartongesso
-- `src/lib/calcoli/parete.ts`: logica di calcolo (funzioni pure, senza UI), riutilizzabile in futuro da una API per il magazzino
+- `src/app/(dashboard)/parete`, `controparete`, `controsoffitto`: i tre strumenti di calcolo
+- `src/components/calcolatori`: i moduli (UI) dei calcolatori
+- `src/lib/calcoli`: logica di calcolo in funzioni pure, senza UI, riutilizzabile in futuro da una API per il magazzino
+  - `parete.ts`, `controsoffitto.ts`: i calcoli; `comuni.ts`: finiture, viti, arrotondamenti
+  - `dati.ts`: tabelle tecniche (altezze massime, interassi, pendini) da manuali Siniat/Knauf
+  - `catalogo.ts`: elenco lastre (per ora predefinite, poi dal magazzino)
+- Test dei calcoli: `npm test`
 - `src/lib/supabase`: client Supabase per browser e server
