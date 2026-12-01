@@ -133,10 +133,11 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   const guideBarre = Math.ceil(guideTotaleM / p.lunghezzaBarraGuidaM - 1e-9);
 
   // MONTANTI: lunghezza = altezza meno la riduzione per l'inserimento nelle guide.
-  // Quantità = larghezza / passo (arrotondata per eccesso) + 2 (uno all'inizio e uno alla fine).
+  // Quantità = larghezza / passo (arrotondata per eccesso) + 1: gli intervalli tra i montanti
+  // sono larghezza/passo, quindi i montanti sono uno in più (inizio e fine compresi).
   const montanteM = p.altezza - p.riduzioneMontanteMm / 1000;
   const passoM = p.passoMontantiCm / 100;
-  const montantiQta = Math.ceil(p.larghezza / passoM - 1e-9) + 2;
+  const montantiQta = Math.ceil(p.larghezza / passoM - 1e-9) + 1;
   // Quanti montanti si ricavano da una barra intera (almeno 1; se il montante è più lungo
   // della barra servirebbe giuntare: in quel caso si contano le barre per lunghezza totale).
   const perBarra = Math.floor(p.lunghezzaBarraMontanteM / montanteM + 1e-9);

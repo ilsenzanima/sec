@@ -189,7 +189,7 @@ export default function PareteCalcoloPage() {
           </table>
           <p className="muted small" style={{ marginTop: "1rem" }}>
             Come si calcola: guide = 2 x larghezza; montanti = larghezza / passo (arrotondato per
-            eccesso) + 2, lunghi quanto l&apos;altezza meno la riduzione; lastre = superficie x lati x
+            eccesso) + 1, lunghi quanto l&apos;altezza meno la riduzione; lastre = superficie x lati x
             strati / superficie lastra (arrotondato per eccesso). Viti e fissaggi sono stime basate
             sugli interassi indicati nel manuale Knauf e non includono porte, finestre o sfridi.
           </p>
