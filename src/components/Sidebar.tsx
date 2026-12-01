@@ -7,6 +7,7 @@ import { logout } from "@/app/login/actions";
 // Voci del menu: qui aggiungeremo i futuri strumenti di calcolo
 const links = [
   { href: "/", label: "Home" },
+  { href: "/parete", label: "Parete" },
   { href: "/lastre", label: "Lastre" },
   { href: "/viti-struttura", label: "Viti e struttura" },
 ];

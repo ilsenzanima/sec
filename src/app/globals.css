@@ -63,3 +63,13 @@ button.secondary:hover { background: #dce0e6; }
   .sidebar-footer { flex-direction: row; align-items: center; margin-left: auto; }
   .content { padding: 1rem; }
 }
+
+/* Strumento parete */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; }
+select { padding: .6rem .75rem; border: 1px solid #c9d0d8; border-radius: 8px; font-size: 1rem; background: #fff; }
+.hint { font-weight: 400; margin: 0; }
+details summary { cursor: pointer; font-weight: 600; }
+.risultati { width: 100%; border-collapse: collapse; }
+.risultati th, .risultati td { text-align: left; padding: .5rem .5rem; border-bottom: 1px solid #e1e5ea; vertical-align: top; }
+.risultati td:first-child { font-weight: 600; }
+.badge.ok { background: #dcfce7; color: #166534; }
