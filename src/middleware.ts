@@ -3,11 +3,24 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Gira prima di ogni pagina: aggiorna la sessione e protegge le rotte
 export async function middleware(request: NextRequest) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  // Se mancano le variabili d'ambiente (es. su Vercel non sono attive per "Preview")
+  // mostriamo un messaggio chiaro invece di un errore 500 del middleware.
+  if (!supabaseUrl || !supabaseKey) {
+    return new NextResponse(
+      "Configurazione mancante: imposta NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY " +
+        "nelle variabili d'ambiente di Vercel (anche per l'ambiente Preview) e rifai il deploy.",
+      { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } }
+    );
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseKey,
     {
       cookies: {
         getAll() {
