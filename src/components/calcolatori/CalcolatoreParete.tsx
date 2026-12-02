@@ -14,6 +14,7 @@ import {
   type ParametriParete,
   type Sezione,
 } from "@/lib/calcoli";
+import { SezioneParete, VistaFrontaleParete } from "./Disegni";
 import { Avvisi, Campo, Selettore, Spunta, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
 type AperturaTesto = { tipo: Apertura["tipo"]; larghezza: string; altezza: string; quota: string; quantita: string };
@@ -106,6 +107,26 @@ export default function CalcolatoreParete({ tipo }: { tipo: "parete" | "contropa
 
   const titolo = controparete ? "Controparete in cartongesso" : "Parete in cartongesso";
   const s = r?.struttura;
+  const datiDisegno = {
+    controparete,
+    altezzaMm: parametri.altezza * 1000,
+    larghezzaMm: parametri.larghezza * 1000,
+    passoMm: (s?.passoCm ?? 60) * 10,
+    animaMm: s ? PROFILI[s.sezione].animaMm : 75,
+    lanaMm: s && parametri.lana ? PROFILI[s.sezione].lanaMm : 0,
+    spessoreLastraMm: parametri.spessoreLastraMm,
+    stratiPerLato: parametri.stratiPerLato,
+    dorsoDorso: s?.dorsoDorso ?? false,
+    interasseFissaggiMm: parametri.interasseFissaggiGuideCm * 10,
+    riduzioneMontanteMm: parametri.riduzioneMontanteMm,
+    aperture: parametri.aperture.map((a) => ({
+      tipo: a.tipo,
+      larghezzaMm: a.larghezzaM * 1000,
+      altezzaMm: a.altezzaM * 1000,
+      quotaDavanzaleMm: a.quotaDavanzaleM * 1000,
+      quantita: a.quantita,
+    })),
+  };
   const sugg = r?.suggerimento;
 
   return (
@@ -247,7 +268,7 @@ export default function CalcolatoreParete({ tipo }: { tipo: "parete" | "contropa
             unita="mm"
             valore={t.riduzione}
             onChange={imposta("riduzione")}
-            aiuto="Il montante si taglia più corto per entrare nelle guide (Knauf: 15 mm)."
+            aiuto="Il montante si taglia più corto per entrare nelle guide (15 mm)."
           />
           <Campo etichetta="Viti per confezione" unita="pz" valore={t.confViti} onChange={imposta("confViti")} />
           <Campo etichetta="Stucco per confezione" unita="kg" valore={t.confStucco} onChange={imposta("confStucco")} />
@@ -279,11 +300,14 @@ export default function CalcolatoreParete({ tipo }: { tipo: "parete" | "contropa
               {r.superficieNettaMq !== r.superficieLordaMq ? ` (lorda ${fmt(r.superficieLordaMq)} mq)` : ""}.
             </span>
           </p>
+          <div className="disegni">
+            <VistaFrontaleParete {...datiDisegno} />
+            <SezioneParete {...datiDisegno} />
+          </div>
           <TabellaVoci voci={r.voci} />
           <Avvisi avvisi={r.avvisi} />
           <p className="muted small" style={{ marginTop: "1rem" }}>
-            Altezze massime e consumi per viti, stucco e nastro: Siniat Memento 2026. Profili, interassi e regole di posa: manuale
-            Knauf. I valori segnati &quot;stima&quot; non sono nei manuali. Non include sagome speciali, giunti di dilatazione,
+            Altezze massime, consumi, profili, interassi e regole di posa: valori medi di manuali tecnici di posa. I valori segnati &quot;stima&quot; non sono nei manuali. Non include sagome speciali, giunti di dilatazione,
             paraspigoli e accessori.
           </p>
         </div>

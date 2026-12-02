@@ -47,14 +47,14 @@ export const LUNGHEZZE_VITI_MM = [25, 35, 45, 55, 70, 90];
 
 /**
  * Lunghezza della vite: spessore da attraversare + almeno 1 cm
- * (Knauf, manuale pareti p. 26), poi si sceglie la misura commerciale.
+ * poi si sceglie la misura commerciale.
  */
 export function lunghezzaViteMm(spessoreDaAttraversareMm: number): number {
   const minimo = spessoreDaAttraversareMm + 10;
   return LUNGHEZZE_VITI_MM.find((l) => l >= minimo - 1e-9) ?? 90;
 }
 
-/** Quantità di stucco/nastro per m² di FACCIA a vista (Siniat Memento 2026, finitura Q2). */
+/** Quantità di stucco/nastro per m² di FACCIA a vista (finitura Q2). */
 export const CONSUMI_FINITURA = {
   /** 0,7 kg per m² di parete a 2 facce = 0,35 kg per faccia */
   stuccoKgMqFaccia: 0.35,
@@ -62,7 +62,7 @@ export const CONSUMI_FINITURA = {
   nastroMMqFaccia: 0.9,
   /**
    * Rasatura completa (Q3: velo sottile, Q4: rasatura > 1 mm). STIME: nessun produttore
-   * dà un valore; calcolato da Knauf Fill&Finish (~1 kg/m² per mm di spessore).
+   * dà un valore; calcolato da un prodotto di rasatura tipico (~1 kg/m² per mm di spessore).
    */
   rasaturaKgMqFaccia: { Q1: 0, Q2: 0, Q3: 0.5, Q4: 1.5 } as Record<LivelloFinitura, number>,
 };
@@ -96,7 +96,7 @@ export function calcolaFinitura(facceMq: number, o: OpzioniFinitura): Voce[] {
     unita: "kg",
     dettaglio: ras
       ? `giunti ${arrotonda(stucco)} kg + rasatura ${arrotonda(rasatura)} kg (rasatura stimata)`
-      : `${CONSUMI_FINITURA.stuccoKgMqFaccia} kg per m² di faccia (Siniat, Q2)`,
+      : `${CONSUMI_FINITURA.stuccoKgMqFaccia} kg per m² di faccia (Q2)`,
     confezione: {
       descrizione: `${o.confezioneStuccoKg} kg`,
       numero: arrotondaSu(stuccoTot / o.confezioneStuccoKg),
@@ -108,7 +108,7 @@ export function calcolaFinitura(facceMq: number, o: OpzioniFinitura): Voce[] {
     nome: "Nastro per giunti",
     quantita: arrotonda(nastro),
     unita: "m",
-    dettaglio: `${CONSUMI_FINITURA.nastroMMqFaccia} m per m² di faccia (Siniat)`,
+    dettaglio: `${CONSUMI_FINITURA.nastroMMqFaccia} m per m² di faccia`,
     confezione: {
       descrizione: `rotolo da ${o.confezioneNastroM} m`,
       numero: arrotondaSu(nastro / o.confezioneNastroM),

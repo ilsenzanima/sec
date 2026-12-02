@@ -1,15 +1,14 @@
 /**
- * Calcolo materiali per un controsoffitto in cartongesso (sistemi Knauf D111 e D112).
+ * Calcolo materiali per un controsoffitto in cartongesso (a orditura singola o doppia).
  * Solo funzioni pure, pronte per essere esposte via API.
  *
- * Fonti: Knauf scheda D11 (interassi per classe di carico), Siniat manuale del posatore
- * (consumi per m²). Il peso del rivestimento è una STIMA (il grafico della scheda non è leggibile).
+ * Fonti: schede tecniche di posa (interassi per classe di carico, consumi per m²). Il peso del rivestimento è una STIMA (il grafico della scheda non è leggibile).
  */
 
 import {
   CLASSI_CARICO,
-  D111_PENDINI_MM,
-  D112_PENDINI_MM,
+  PENDINI_SINGOLA_MM,
+  PENDINI_DOPPIA_MM,
   type ClasseCarico,
 } from "./dati";
 import {
@@ -22,7 +21,7 @@ import {
   type Voce,
 } from "./comuni";
 
-export type SistemaControsoffitto = "D111" | "D112";
+export type SistemaControsoffitto = "singola" | "doppia";
 
 export type ParametriControsoffitto = {
   sistema: SistemaControsoffitto;
@@ -36,7 +35,7 @@ export type ParametriControsoffitto = {
   sovraccaricoKgMq: number;
   /** Interasse profili secondari c (mm): null = 500 */
   interasseSecondariMm: number | null;
-  /** D112: interasse profili primari b (mm): null = automatico */
+  /** doppia orditura: interasse profili primari b (mm): null = automatico */
   interassePrimariMm: number | null;
   /** Distanza pendini a (mm): null = automatica dalla tabella */
   distanzaPendiniMm: number | null;
@@ -50,7 +49,7 @@ export type ParametriControsoffitto = {
 };
 
 export const PARAMETRI_CONTROSOFFITTO_DEFAULT: ParametriControsoffitto = {
-  sistema: "D111",
+  sistema: "singola",
   larghezza: 4,
   lunghezza: 5,
   stratiLastre: 1,
@@ -106,26 +105,26 @@ export function validaParametriControsoffitto(p: ParametriControsoffitto): strin
   return errori;
 }
 
-/** Distanza pendini (mm) per D111 data la classe e l'interasse dei profili c (mm). */
-export function pendiniD111(classe: ClasseCarico, cMm: number): { a: number; fuoriTabella: boolean } {
+/** Distanza pendini (mm) per orditura singola data la classe e l'interasse dei profili c (mm). */
+export function pendiniSingola(classe: ClasseCarico, cMm: number): { a: number; fuoriTabella: boolean } {
   const idx = CLASSI_CARICO.indexOf(classe);
-  if (cMm <= 400) return { a: D111_PENDINI_MM[400][idx], fuoriTabella: false };
-  if (cMm <= 500) return { a: D111_PENDINI_MM[500][idx], fuoriTabella: false };
-  return { a: D111_PENDINI_MM[500][idx], fuoriTabella: true };
+  if (cMm <= 400) return { a: PENDINI_SINGOLA_MM[400][idx], fuoriTabella: false };
+  if (cMm <= 500) return { a: PENDINI_SINGOLA_MM[500][idx], fuoriTabella: false };
+  return { a: PENDINI_SINGOLA_MM[500][idx], fuoriTabella: true };
 }
 
-/** D112: dato b e la classe, distanza pendini a. Usa la riga con b >= quello scelto (più prudente). */
-export function pendiniD112(classe: ClasseCarico, bMm: number): { a: number | null; bUsato: number; fuoriTabella: boolean } {
+/** doppia orditura: dato b e la classe, distanza pendini a. Usa la riga con b >= quello scelto (più prudente). */
+export function pendiniDoppia(classe: ClasseCarico, bMm: number): { a: number | null; bUsato: number; fuoriTabella: boolean } {
   const idx = CLASSI_CARICO.indexOf(classe);
-  const riga = D112_PENDINI_MM.find((r) => r.b >= bMm - 1e-9);
+  const riga = PENDINI_DOPPIA_MM.find((r) => r.b >= bMm - 1e-9);
   if (!riga) return { a: null, bUsato: bMm, fuoriTabella: true };
   return { a: riga.a[idx], bUsato: riga.b, fuoriTabella: false };
 }
 
-/** D112: il b più largo ammesso per la classe (meno profili primari). */
-export function primariAutomaticoD112(classe: ClasseCarico): number {
+/** doppia orditura: il b più largo ammesso per la classe (meno profili primari). */
+export function primariAutomaticoDoppia(classe: ClasseCarico): number {
   const idx = CLASSI_CARICO.indexOf(classe);
-  return Math.max(...D112_PENDINI_MM.filter((r) => r.a[idx] !== null).map((r) => r.b));
+  return Math.max(...PENDINI_DOPPIA_MM.filter((r) => r.a[idx] !== null).map((r) => r.b));
 }
 
 export type RisultatoControsoffitto = {
@@ -161,25 +160,25 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
   const classeUsata: ClasseCarico = classe ?? 65;
 
   const cMm = p.interasseSecondariMm ?? 500;
-  if (cMm > 500) avvisi.push("Interasse dei profili secondari oltre 500 mm: non è nelle tabelle Knauf (600 mm è sconsigliato). Uso i valori dei 500 mm.");
+  if (cMm > 500) avvisi.push("Interasse dei profili secondari oltre 500 mm: non è nelle tabelle tecniche (600 mm è sconsigliato). Uso i valori dei 500 mm.");
   if (cMm > 500 || cMm <= 0) { /* già segnalato */ }
 
   let aMm: number;
   let bMm: number | null = null;
-  const automaticoPrimari = p.interassePrimariMm === null && p.sistema === "D112";
+  const automaticoPrimari = p.interassePrimariMm === null && p.sistema === "doppia";
   const automaticoPendini = p.distanzaPendiniMm === null;
 
-  if (p.sistema === "D111") {
-    const r = pendiniD111(classeUsata, cMm);
+  if (p.sistema === "singola") {
+    const r = pendiniSingola(classeUsata, cMm);
     aMm = p.distanzaPendiniMm ?? r.a;
   } else {
-    bMm = p.interassePrimariMm ?? primariAutomaticoD112(classeUsata);
-    const r = pendiniD112(classeUsata, bMm);
+    bMm = p.interassePrimariMm ?? primariAutomaticoDoppia(classeUsata);
+    const r = pendiniDoppia(classeUsata, bMm);
     if (r.fuoriTabella) {
-      avvisi.push("Interasse dei profili primari oltre 1200 mm: fuori dalle tabelle Knauf.");
+      avvisi.push("Interasse dei profili primari oltre 1200 mm: fuori dalle tabelle tecniche.");
       aMm = p.distanzaPendiniMm ?? 900;
     } else if (r.a === null) {
-      avvisi.push(`Con classe di carico ${classeUsata} kg/m² l'interasse primari di ${bMm} mm non è ammesso dalla tabella D112: scegline uno più stretto.`);
+      avvisi.push(`Con classe di carico ${classeUsata} kg/m² l'interasse primari di ${bMm} mm non è ammesso dalla tabella doppia orditura: scegline uno più stretto.`);
       aMm = p.distanzaPendiniMm ?? 750;
     } else {
       aMm = p.distanzaPendiniMm ?? r.a;
@@ -189,7 +188,7 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
 
   // se l'utente ha forzato la distanza pendini oltre la tabella, avvisa
   if (!automaticoPendini) {
-    const ref = p.sistema === "D111" ? pendiniD111(classeUsata, cMm).a : (pendiniD112(classeUsata, bMm as number).a ?? 0);
+    const ref = p.sistema === "singola" ? pendiniSingola(classeUsata, cMm).a : (pendiniDoppia(classeUsata, bMm as number).a ?? 0);
     if (ref > 0 && aMm > ref + 1e-9) {
       avvisi.push(`La distanza dei pendini scelta (${aMm} mm) supera il massimo della tabella (${ref} mm) per questa classe di carico.`);
     }
@@ -202,18 +201,18 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
   const bM = bMm !== null ? bMm / 1000 : null;
   const barra = p.lunghezzaBarraProfiloM;
 
-  // Profili secondari (e primari in D112)
+  // Profili secondari (e primari in doppia orditura)
   const metriSecondari = (area / cM) * sfr;
   voci.push({
     id: "profili-secondari",
-    nome: p.sistema === "D111" ? "Profili C (orditura singola)" : "Profili C secondari",
+    nome: p.sistema === "singola" ? "Profili C (orditura singola)" : "Profili C secondari",
     quantita: arrotonda(metriSecondari),
     unita: "m",
     dettaglio: `interasse ${cMm} mm; circa ${arrotondaSu(metriSecondari / barra)} barre da ${barra} m (profili C 50x27 / 60x27, sfrido incluso)`,
     stima: true,
   });
   let pendini: number;
-  if (p.sistema === "D112" && bM !== null) {
+  if (p.sistema === "doppia" && bM !== null) {
     const metriPrimari = (area / bM) * sfr;
     voci.push({
       id: "profili-primari",
@@ -286,7 +285,7 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
     unita: "lastre",
     dettaglio: `${arrotonda(daCoprire)} m² da coprire (${p.stratiLastre} ${p.stratiLastre === 1 ? "strato" : "strati"}), lastra da ${p.superficieLastraMq} m², sfrido ${p.sfridoPercentuale}%`,
   });
-  if (p.spessoreLastraMm < 12.5) avvisi.push("Nei controsoffitti Knauf non è consigliato usare lastre sotto i 12,5 mm.");
+  if (p.spessoreLastraMm < 12.5) avvisi.push("Nei controsoffitti non è consigliato usare lastre sotto i 12,5 mm.");
 
   // Viti: una ogni 170 mm sui profili secondari, per ogni strato
   const vitiPerStrato = area / (cM * 0.17);
@@ -302,13 +301,13 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
       nome: `Viti autoperforanti ${l} mm`,
       quantita: tot,
       unita: "pezzi",
-      dettaglio: "una ogni 170 mm sui profili secondari (Knauf D11)",
+      dettaglio: "una ogni 170 mm sui profili secondari",
       confezione: { descrizione: `${p.confezioneVitiPezzi} pz`, numero: arrotondaSu(tot / p.confezioneVitiPezzi) },
       stima: true,
     });
   }
 
-  // Finitura (si stucca la faccia a vista; Siniat conta i consumi per ogni strato: prudente)
+  // Finitura (si stucca la faccia a vista; i manuali contano i consumi per ogni strato: prudente)
   voci.push(
     ...calcolaFinitura(area * p.stratiLastre, {
       livello: p.livelloFinitura,
@@ -319,7 +318,7 @@ export function calcolaControsoffitto(p: ParametriControsoffitto): RisultatoCont
     }),
   );
   if (p.stratiLastre > 1) {
-    avvisi.push("Stucco e nastro sono contati per ogni strato (come nel manuale Siniat): con più strati si può riempire solo la fuga del primo strato (Knauf).");
+    avvisi.push("Stucco e nastro sono contati per ogni strato (come nei manuali): con più strati si può riempire solo la fuga del primo strato.");
   }
   if (p.livelloFinitura === "Q3" || p.livelloFinitura === "Q4") {
     avvisi.push(`Finitura ${p.livelloFinitura}: il consumo di rasatura è una stima modificabile.`);

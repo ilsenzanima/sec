@@ -32,7 +32,7 @@ test("lastre: superficie x lati x strati / mq lastra, per eccesso (senza sfrido)
   assert.equal(voce(c, "lastre"), 3);
 });
 
-test("altezze massime dal Memento Siniat", () => {
+test("altezze massime da tabella", () => {
   assert.equal(altezzaMassima("C75", false, 60, 1), 3.7);
   assert.equal(altezzaMassima("C75", false, 40, 1), 4.5);
   assert.equal(altezzaMassima("C100", true, 30, 2), 8.2);
@@ -74,7 +74,7 @@ test("viti: lunghezza = spessore + 1 cm, misura commerciale", () => {
   assert.ok(r.voci.some((v) => v.id === "viti-35"));
 });
 
-test("consumi Siniat: ~0,7 kg stucco e 1,8 m nastro per m² di parete a 2 facce", () => {
+test("consumi: ~0,7 kg stucco e 1,8 m nastro per m² di parete a 2 facce", () => {
   const r = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, larghezza: 10, sfridoPercentuale: 0 });
   assert.equal(voce(r, "stucco"), 21); // 30 m² x 0,7
   assert.equal(voce(r, "nastro-giunti"), 54); // 30 m² x 1,8
@@ -112,23 +112,23 @@ test("validazione", () => {
   );
 });
 
-test("controsoffitto D111: interassi Knauf per classe di carico", () => {
+test("controsoffitto orditura singola: interassi per classe di carico", () => {
   assert.equal(classeDiCarico(10), 15);
   assert.equal(classeDiCarico(16), 30);
   assert.equal(classeDiCarico(70), null);
   const r = calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, larghezza: 4, lunghezza: 5 });
   assert.equal(r.superficieMq, 20);
   assert.equal(r.classeCarico, 15);
-  assert.equal(r.interassi.pendiniMm, 1000); // D111, c=500, classe 15
+  assert.equal(r.interassi.pendiniMm, 1000); // orditura singola, c=500, classe 15
   assert.equal(voce(r, "pendini"), 40); // 20 / (1,0 x 0,5)
   assert.equal(voce(r, "guida-perimetrale"), 18);
 });
 
-test("controsoffitto D112: primari automatici e pendini da tabella", () => {
-  const r = calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, sistema: "D112", larghezza: 4, lunghezza: 5 });
+test("controsoffitto doppia orditura: primari automatici e pendini da tabella", () => {
+  const r = calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, sistema: "doppia", larghezza: 4, lunghezza: 5 });
   assert.equal(r.interassi.primariMm, 1200); // classe 15: massimo b ammesso
   assert.equal(r.interassi.pendiniMm, 900);
-  const m = calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, sistema: "D112", interassePrimariMm: 1000, sovraccaricoKgMq: 30 });
+  const m = calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, sistema: "doppia", interassePrimariMm: 1000, sovraccaricoKgMq: 30 });
   assert.equal(m.classeCarico, 50);
   assert.ok(m.avvisi.some((a) => a.includes("non è ammesso")));
 });

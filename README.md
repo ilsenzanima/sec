@@ -42,10 +42,10 @@ In locale vanno in `.env.local`; su Vercel in Project > Settings > Environment V
 - `src/app/login`: pagina di login e azioni di login/logout
 - `src/app/(dashboard)`: pagine protette (home, Lastre, Viti e struttura)
 - `src/app/(dashboard)/parete`, `controparete`, `controsoffitto`: i tre strumenti di calcolo
-- `src/components/calcolatori`: i moduli (UI) dei calcolatori
+- `src/components/calcolatori`: i moduli (UI) dei calcolatori e `Disegni.tsx` (disegni SVG con quote, generati dai dati del calcolo)
 - `src/lib/calcoli`: logica di calcolo in funzioni pure, senza UI, riutilizzabile in futuro da una API per il magazzino
   - `parete.ts`, `controsoffitto.ts`: i calcoli; `comuni.ts`: finiture, viti, arrotondamenti
-  - `dati.ts`: tabelle tecniche (altezze massime, interassi, pendini) da manuali Siniat/Knauf
+  - `dati.ts`: tabelle tecniche (altezze massime, interassi, pendini) da manuali tecnici di posa
   - `catalogo.ts`: elenco lastre (per ora predefinite, poi dal magazzino)
 - Test dei calcoli: `npm test`
 - `src/lib/supabase`: client Supabase per browser e server

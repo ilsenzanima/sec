@@ -16,7 +16,7 @@ const tools = [
   {
     href: "/controsoffitto",
     title: "Controsoffitto in cartongesso",
-    text: "Profili, pendini, lastre e viti per sistemi D111 e D112.",
+    text: "Profili, pendini, lastre e viti a orditura singola o doppia.",
     pronto: true,
   },
   {

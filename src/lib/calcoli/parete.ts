@@ -47,7 +47,7 @@ export type ParametriParete = {
   sezione: Sezione | null;
   dorsoDorso: boolean | null;
   passoMontantiCm: number | null;
-  /** Rivestimento ceramico incollato: il passo non può superare 40 cm (Knauf p. 21) */
+  /** Rivestimento ceramico incollato: il passo non può superare 40 cm */
   piastrelle: boolean;
 
   stratiPerLato: number;
@@ -295,7 +295,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     avvisi.push("Con 3 o più strati le quantità di viti sono stimate dai dati dei 2 strati.");
   }
   if (p.altezza > 4) {
-    avvisi.push("Sopra i 4 m i montanti sono disponibili solo da 0,8 mm (profili C 75/100/150, barre da 5 a 8 m) e vanno fissati con viti a punta Teks.");
+    avvisi.push("Sopra i 4 m i montanti sono disponibili solo da 0,8 mm (profili C 75/100/150, barre da 5 a 8 m) e vanno fissati con viti autoperforanti.");
   }
   if (p.larghezza > 15) {
     avvisi.push(`Servono giunti di dilatazione ogni 15 m di parete: ${arrotondaSu(p.larghezza / 15) - 1} giunto/i.`);
@@ -327,7 +327,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       const sotto = quota - p.riduzioneMontanteMm / 1000;
       for (let i = 0; i < nSopra * q; i++) if (sotto > 0.05) cortiM.push(sotto);
     } else {
-      guideTot -= (a.larghezzaM - 0.4) * q; // guida a pavimento interrotta, +20 cm per lato (Knauf p. 38)
+      guideTot -= (a.larghezzaM - 0.4) * q; // guida a pavimento interrotta, +20 cm per lato
     }
   }
   montantiInteri = Math.max(montantiInteri, 2);
@@ -429,7 +429,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     const lung = lunghezzaViteMm(s * p.spessoreLastraMm);
     vitiPerLunghezza.set(lung, (vitiPerLunghezza.get(lung) ?? 0) + n);
   }
-  const tipoVite = spMont > 0.6 ? "punta Teks (profili oltre 0,6 mm)" : "punta chiodo";
+  const tipoVite = spMont > 0.6 ? "autoperforante (profili oltre 0,6 mm)" : "punta chiodo";
   for (const [lung, n] of [...vitiPerLunghezza.entries()].sort((a, b) => a[0] - b[0])) {
     const tot = arrotondaSu(n * (1 + p.sfridoPercentuale / 100));
     voci.push({
@@ -437,7 +437,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       nome: `Viti autoperforanti ${lung} mm (${tipoVite})`,
       quantita: tot,
       unita: "pezzi",
-      dettaglio: "da tabella consumi medi Siniat (interassi tipici), più sfrido",
+      dettaglio: "da tabella consumi medi (interassi tipici), più sfrido",
       confezione: { descrizione: `${p.confezioneVitiPezzi} pz`, numero: arrotondaSu(tot / p.confezioneVitiPezzi) },
       stima: true,
     });
@@ -451,7 +451,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       nome: `Lana minerale in intercapedine, spessore ${profilo.lanaMm} mm`,
       quantita: arrotonda(lana),
       unita: "m²",
-      dettaglio: `spessore in base al profilo ${sezione} (Siniat Memento); densità e tipo (vetro/roccia) secondo acustica e fuoco`,
+      dettaglio: `spessore in base al profilo ${sezione}; densità e tipo (vetro/roccia) secondo acustica e fuoco`,
     });
   }
 
@@ -469,7 +469,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     avvisi.push(`Finitura ${p.livelloFinitura}: il consumo di rasatura non è nei manuali, è una stima modificabile (${p.rasaturaKgMq ?? (p.livelloFinitura === "Q3" ? 0.5 : 1.5)} kg/m² per faccia).`);
   }
   if (p.aperture.length > 0) {
-    avvisi.push("Aperture: profili di rinforzo (stipiti doppi, traversi) e montanti corti sono una stima basata sugli schemi Knauf; verifica con il progetto. Per porte tagliafuoco o pesanti servono profili speciali (es. asolato da 2 mm).");
+    avvisi.push("Aperture: profili di rinforzo (stipiti doppi, traversi) e montanti corti sono una stima basata sugli schemi tipici di posa; verifica con il progetto. Per porte tagliafuoco o pesanti servono profili speciali (es. asolato da 2 mm).");
   }
   if (p.altezza < 2.7) {
     avvisi.push("Per pareti sotto i 2,7 m il nastro biadesivo può sostituire i tasselli sulle guide (se non ci sono requisiti REI).");

@@ -11,6 +11,7 @@ import {
   type ParametriControsoffitto,
   type SistemaControsoffitto,
 } from "@/lib/calcoli";
+import { PiantaControsoffitto, SezioneControsoffitto } from "./Disegni";
 import { Avvisi, Campo, Selettore, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
 export default function CalcolatoreControsoffitto() {
@@ -23,6 +24,7 @@ export default function CalcolatoreControsoffitto() {
     superficieLastra: aTesto(D.superficieLastraMq),
     sfrido: aTesto(D.sfridoPercentuale),
     sovraccarico: aTesto(D.sovraccaricoKgMq),
+    plenum: "30",
     secondari: "",
     primari: "",
     pendini: "",
@@ -34,7 +36,7 @@ export default function CalcolatoreControsoffitto() {
     confGuarnizione: aTesto(D.confezioneGuarnizioneM),
   });
   const imposta = (k: keyof typeof t) => (v: string) => setT((x) => ({ ...x, [k]: v }));
-  const [sistema, setSistema] = useState<SistemaControsoffitto>("D111");
+  const [sistema, setSistema] = useState<SistemaControsoffitto>("singola");
   const [finitura, setFinitura] = useState<LivelloFinitura>("Q2");
   const [lastra, setLastra] = useState("0");
 
@@ -70,6 +72,18 @@ export default function CalcolatoreControsoffitto() {
   const errori = useMemo(() => validaParametriControsoffitto(parametri), [parametri]);
   const r = useMemo(() => (errori.length === 0 ? calcolaControsoffitto(parametri) : null), [errori, parametri]);
 
+  const datiDisegno = {
+    doppia: sistema === "doppia",
+    larghezzaMm: parametri.larghezza * 1000,
+    lunghezzaMm: parametri.lunghezza * 1000,
+    secondariMm: r?.interassi.secondariMm ?? 500,
+    primariMm: r?.interassi.primariMm ?? null,
+    pendiniMm: r?.interassi.pendiniMm ?? 1000,
+    plenumMm: Math.max(1, aNumero(t.plenum) * 10),
+    stratiLastre: parametri.stratiLastre,
+    spessoreLastraMm: parametri.spessoreLastraMm,
+  };
+
   return (
     <>
       <h1>Controsoffitto in cartongesso</h1>
@@ -86,8 +100,8 @@ export default function CalcolatoreControsoffitto() {
           valore={sistema}
           onChange={setSistema}
           opzioni={[
-            { valore: "D111", testo: "D111: orditura singola (aderente o poco ribassato)" },
-            { valore: "D112", testo: "D112: doppia orditura (ribassato)" },
+            { valore: "singola", testo: "Orditura singola (aderente o poco ribassato)" },
+            { valore: "doppia", testo: "Doppia orditura (ribassato)" },
           ]}
         />
         <Selettore
@@ -103,6 +117,13 @@ export default function CalcolatoreControsoffitto() {
           valore={t.sovraccarico}
           onChange={imposta("sovraccarico")}
           aiuto="Isolante, faretti, impianti appesi."
+        />
+        <Campo
+          etichetta="Altezza del vuoto sopra le lastre (plenum)"
+          unita="cm"
+          valore={t.plenum}
+          onChange={imposta("plenum")}
+          aiuto="Dal solaio all'estradosso delle lastre: serve solo al disegno."
         />
         <Selettore
           etichetta="Finitura"
@@ -128,7 +149,7 @@ export default function CalcolatoreControsoffitto() {
             segnaposto="automatico: 500"
             aiuto="500 mm con lastre avvitate in trasversale, 400 mm in longitudinale."
           />
-          {sistema === "D112" && (
+          {sistema === "doppia" && (
             <Campo
               etichetta="Interasse profili primari"
               unita="mm"
@@ -143,7 +164,7 @@ export default function CalcolatoreControsoffitto() {
             valore={t.pendini}
             onChange={imposta("pendini")}
             segnaposto={r ? `automatico: ${r.interassi.pendiniMm}` : "automatico"}
-            aiuto="Dalla tabella Knauf in base alla classe di carico."
+            aiuto="Dalla tabella tecnica in base alla classe di carico."
           />
         </div>
       </details>
@@ -191,10 +212,14 @@ export default function CalcolatoreControsoffitto() {
               {r.interassi.primariMm ? `, primari ogni ${r.interassi.primariMm} mm` : ""}, pendini ogni {r.interassi.pendiniMm} mm.
             </span>
           </p>
+          <div className="disegni">
+            <PiantaControsoffitto {...datiDisegno} />
+            <SezioneControsoffitto {...datiDisegno} />
+          </div>
           <TabellaVoci voci={r.voci} />
           <Avvisi avvisi={r.avvisi} />
           <p className="muted small" style={{ marginTop: "1rem" }}>
-            Interassi: scheda Knauf D11. Stucco, nastro e viti: consumi Siniat e interassi Knauf. I valori &quot;stima&quot; non sono
+            Interassi, stucco, nastro e viti: valori medi di manuali tecnici di posa. I valori &quot;stima&quot; non sono
             nei manuali. Non include botole, velette, giunti di dilatazione e requisiti di fuoco/acustica.
           </p>
         </div>
