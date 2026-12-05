@@ -63,3 +63,34 @@ button.secondary:hover { background: #dce0e6; }
   .sidebar-footer { flex-direction: row; align-items: center; margin-left: auto; }
   .content { padding: 1rem; }
 }
+
+/* Mappatura stanza */
+.stack { display: flex; flex-direction: column; gap: .75rem; }
+.tabs { display: flex; gap: .5rem; flex-wrap: wrap; }
+.tab { background: #e8ebef; color: #1c2530; }
+.tab:hover { background: #dce0e6; }
+.tab.attiva { background: #2563eb; color: #fff; }
+.istruzioni { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: .25rem; }
+.riga-lato { display: flex; gap: .5rem; align-items: flex-end; flex-wrap: wrap; }
+.riga-lato .n { font-weight: 700; padding-bottom: .65rem; width: 1.2rem; }
+.riga-lato label { flex: 1; min-width: 110px; }
+button.piccolo { width: auto; padding: .6rem .75rem; font-size: .85rem; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.piantina { width: 100%; height: auto; background: #fff; border: 1px solid #e1e5ea; border-radius: 8px; }
+
+/* Schermata AR (sopra la fotocamera) */
+.ar-overlay { position: relative; width: 100%; height: 100%; color: #fff; font-family: system-ui, sans-serif; }
+.ar-canvas { display: none; }
+.ar-reticolo {
+  position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%; background: #ff3b30; border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.4);
+}
+.ar-controlli { position: absolute; inset: 0; pointer-events: none; }
+.ar-info {
+  position: absolute; top: 1rem; left: 1rem; right: 7.5rem; padding: .5rem .75rem; border-radius: 10px;
+  background: rgba(0,0,0,.6); font-size: .95rem;
+}
+.ar-suggerimento { font-size: .8rem; opacity: .85; margin-top: .25rem; }
+.ar-mini { position: absolute; top: 1rem; right: 1rem; width: 6rem; height: 6rem; background: rgba(0,0,0,.6); border-radius: 10px; }
+.ar-bottoni { position: absolute; bottom: 1.5rem; left: 1rem; right: 1rem; display: flex; gap: .75rem; pointer-events: auto; }
+.ar-bottoni button { flex: 1; }
