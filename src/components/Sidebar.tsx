@@ -9,6 +9,7 @@ const links = [
   { href: "/", label: "Home" },
   { href: "/lastre", label: "Lastre" },
   { href: "/viti-struttura", label: "Viti e struttura" },
+  { href: "/mappatura-stanza", label: "Mappatura stanza" },
 ];
 
 export default function Sidebar({ email }: { email: string }) {

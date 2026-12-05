@@ -11,6 +11,12 @@ const tools = [
     title: "Viti e struttura",
     text: "Calcola viti, montanti e guide della struttura.",
   },
+  {
+    href: "/mappatura-stanza",
+    title: "Mappatura stanza",
+    text: "Misura la stanza con la fotocamera, disegna la piantina e scaricala in PDF.",
+    pronto: true,
+  },
 ];
 
 export default function HomePage() {
@@ -23,7 +29,7 @@ export default function HomePage() {
           <Link key={t.href} href={t.href} className="card tool">
             <h2>{t.title}</h2>
             <p className="muted">{t.text}</p>
-            <span className="badge">In arrivo</span>
+            {!("pronto" in t) && <span className="badge">In arrivo</span>}
           </Link>
         ))}
       </div>
