@@ -1,0 +1,88 @@
+name: Android APK
+
+# Si avvia a mano (Actions > Android APK > Run workflow) oppure quando cambia il codice dell'app.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Cosa c'è di nuovo (mostrato nell'avviso di aggiornamento)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: ["android-app/**"]
+  # Sulle pull request compila soltanto (prova), senza pubblicare nulla
+  pull_request:
+    paths: ["android-app/**", ".github/workflows/android-apk.yml"]
+
+permissions:
+  contents: write
+
+concurrency: android-apk
+
+env:
+  # Indirizzo del sito online: impostalo in GitHub > Settings > Secrets and variables > Actions > Variables
+  APP_URL: ${{ vars.APP_URL || 'https://example.com' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - name: Controlla che APP_URL sia impostato
+        run: |
+          if [ "$APP_URL" = "https://example.com" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "::error::Manca la variabile APP_URL (indirizzo del sito, es. https://tuo-sito.vercel.app). Vedi android-app/README.md"
+            exit 1
+          fi
+
+      - name: Prepara il progetto Capacitor
+        working-directory: android-app
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Compila e firma l'APK
+        working-directory: android-app/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Pubblica APK e version.json nel sito
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          mkdir -p public/app
+          cp android-app/android/app/build/outputs/apk/release/app-release.apk public/app/strumenti-di-calcolo.apk
+          jq -n --argjson c "$VERSION_CODE" --arg n "1.0.$VERSION_CODE" --arg notes "$NOTES" \
+            '{versionCode:$c, versionName:$n, apkUrl:"/app/strumenti-di-calcolo.apk", notes:$notes}' > public/app/version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/app
+          git commit -m "App Android 1.0.$VERSION_CODE [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strumenti-di-calcolo-apk
+          path: android-app/android/app/build/outputs/apk/release/app-release.apk

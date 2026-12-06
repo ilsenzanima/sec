@@ -9,6 +9,7 @@ const links = [
   { href: "/", label: "Home" },
   { href: "/lastre", label: "Lastre" },
   { href: "/viti-struttura", label: "Viti e struttura" },
+  { href: "/scarica-app", label: "Scarica app" },
 ];
 
 export default function Sidebar({ email }: { email: string }) {

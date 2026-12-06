@@ -1,0 +1,79 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+// Valori passati dal workflow GitHub (o dal terminale). Se mancano, si usano quelli di prova.
+def appUrl      = (System.getenv("APP_URL") ?: "").trim()          // indirizzo del sito online
+def verCode     = (System.getenv("VERSION_CODE") ?: "1").toInteger()  // numero che deve crescere a ogni versione
+def verName     = System.getenv("VERSION_NAME") ?: "1.0.${verCode}"
+// Chiave di firma: per aggiornare un'app già installata la firma deve restare SEMPRE la stessa.
+def ksFile      = System.getenv("KEYSTORE_FILE") ?: "${rootDir}/../keystore/release.jks"
+def ksPass      = System.getenv("KEYSTORE_PASSWORD") ?: "strumenti-sec"
+def ksAlias     = System.getenv("KEY_ALIAS") ?: "strumenti"
+def ksKeyPass   = System.getenv("KEY_PASSWORD") ?: ksPass
+
+android {
+    namespace "it.strumentidicalcolo.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "it.strumentidicalcolo.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode verCode
+        versionName verName
+        // Indirizzo del sito: serve all'app per cercare gli aggiornamenti (APP_URL/app/version.json)
+        buildConfigField "String", "UPDATE_BASE_URL", "\"${appUrl}\""
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions { jvmTarget = "21" }
+    signingConfigs {
+        release {
+            storeFile file(ksFile)
+            storePassword ksPass
+            keyAlias ksAlias
+            keyPassword ksKeyPass
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // ARCore: realtà aumentata per la misura
+    implementation "com.google.ar:core:1.45.0"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
