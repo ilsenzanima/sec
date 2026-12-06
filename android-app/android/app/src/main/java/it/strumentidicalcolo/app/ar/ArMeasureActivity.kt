@@ -34,6 +34,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_DISTANCE_MM = "distance_mm"
         const val EXTRA_POINTS = "points"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_LOW = "low_confidence"
         const val EXTRA_MIN_POINTS = "min_points"
         const val EXTRA_MAX_POINTS = "max_points"
     }
@@ -61,6 +62,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     // Tipo di punto trovato: "plane" = piano rilevato e tracciato (preferito), "lock" = piano orizzontale
     // del primo punto, "depth" = profondità (ripiego), "point" = punto isolato (ripiego, precisione bassa)
     private var lastHitKind = ""
+    private var lastHitPlane: Plane? = null
+    // per ogni punto fissato: true se è stato preso con precisione ridotta (profondità/punto isolato)
+    private val fixDegraded = ArrayList<Boolean>(8)
     private var lastHitDistance = 0f
     private var depthOn = false
     // ultimi punti trovati: mediati al momento di "Fissa punto" per ridurre il tremolio della mano
@@ -142,9 +146,12 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         val pts = ArrayList<Float>()
         for (a in anchors) { val t = a.pose.translation; pts.add(t[0]); pts.add(t[1]); pts.add(t[2]) }
         if (anchors.size < minPoints) return
+        // punti dubbi: presi con precisione ridotta oppure con ancora non più "tracciata" al momento della conferma
+        val low = anchors.indices.filter { fixDegraded.getOrElse(it) { false } || anchors[it].trackingState != TrackingState.TRACKING }
         val data = Intent()
             .putExtra(EXTRA_DISTANCE_MM, distanceMm())
             .putExtra(EXTRA_POINTS, pts.toFloatArray())
+            .putExtra(EXTRA_LOW, low.toIntArray())
         setResult(RESULT_OK, data)
         finish()
     }
@@ -241,6 +248,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             // Cerca la superficie sotto il puntino centrale
             lastHit = null
             lastHitKind = ""
+            lastHitPlane = null
             if (tracking) findTarget(frame, camera)
             val h = lastHit
             if (h != null) {
@@ -249,6 +257,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             } else recentHits.clear()
 
             handleButtons(s)
+            updateVisuals(s, frame, camera, tracking)
             publishUi(camera, tracking)
         } catch (e: Throwable) {
             // un singolo frame andato male non deve far chiudere la schermata
@@ -282,7 +291,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         val best = pick {
             val t = it.trackable
             t is Plane && t.trackingState == TrackingState.TRACKING && t.isPoseInPolygon(it.hitPose)
-        }?.also { lastHitKind = "plane" }
+        }?.also { lastHitKind = "plane"; lastHitPlane = it.trackable as Plane }
             ?: pick { it.trackable is DepthPoint }?.also { lastHitKind = "depth" }
             ?: pick { val t = it.trackable; t is Point && t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL }
                 ?.also { lastHitKind = "point" }
@@ -311,12 +320,18 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private fun handleButtons(s: Session) {
         if (undoRequested) {
             undoRequested = false
-            if (anchors.isNotEmpty()) anchors.removeAt(anchors.size - 1).detach()
+            if (anchors.isNotEmpty()) {
+                anchors.removeAt(anchors.size - 1).detach()
+                if (fixDegraded.isNotEmpty()) fixDegraded.removeAt(fixDegraded.size - 1)
+            }
         }
         if (fixRequested) {
             fixRequested = false
             val pose = steadyPose()
-            if (pose != null && anchors.size < maxPoints) anchors.add(s.createAnchor(pose))
+            if (pose != null && anchors.size < maxPoints) {
+                anchors.add(s.createAnchor(pose))
+                fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
+            }
         }
     }
 
@@ -349,10 +364,15 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                 TrackingFailureReason.INSUFFICIENT_FEATURES -> "feat" to "Superficie troppo uniforme: inquadra una zona con più dettagli (spigoli, giunti, texture)."
                 TrackingFailureReason.CAMERA_UNAVAILABLE -> "cam" to "Fotocamera non disponibile."
                 else -> "init" to "Avvio del tracciamento: muovi lentamente il telefono a destra e a sinistra, con buona luce."
+            }.let { (k, t) ->
+                // se ci sono già punti fissati, avvisa che potrebbero spostarsi finché il tracciamento non riparte
+                if (anchors.isNotEmpty() && k != "init") k to "Tracciamento perso: i punti fissati potrebbero spostarsi. Torna a inquadrare la zona già vista. " + t
+                else k to t
             }
         }
         val projected = anchors.map { project(camera, it.pose) }
         overlay.points = projected
+        overlay.pointsOk = anchors.map { it.trackingState == TrackingState.TRACKING }
         overlay.targetLevel = if (!tracking || lastHit == null) 0 else if (lastHitKind == "plane" || lastHitKind == "lock") 2 else 1
         overlay.postInvalidate()
 
@@ -381,12 +401,62 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
     private var lastCount = -1
 
+    /** Disegna sopra la camera i piani rilevati (quello sotto il puntino in verde) e la nuvola di punti. */
+    private fun updateVisuals(s: Session, frame: Frame, camera: Camera, tracking: Boolean) {
+        if (!tracking) {
+            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1
+            return
+        }
+        val planes = ArrayList<FloatArray>()
+        var hot = -1
+        for (pl in s.getAllTrackables(Plane::class.java)) {
+            if (planes.size >= 12) break
+            if (pl.trackingState != TrackingState.TRACKING || pl.subsumedBy != null) continue
+            val poly = pl.polygon
+            val n = poly.remaining() / 2
+            if (n < 3) continue
+            val out = FloatArray(n * 2)
+            var ok = true
+            for (i in 0 until n) {
+                val lx = poly.get(poly.position() + 2 * i)
+                val lz = poly.get(poly.position() + 2 * i + 1)
+                val w = pl.centerPose.transformPoint(floatArrayOf(lx, 0f, lz))
+                val sp = projectXyz(camera, w[0], w[1], w[2])
+                if (sp == null) { ok = false; break }
+                out[2 * i] = sp[0]; out[2 * i + 1] = sp[1]
+            }
+            if (!ok) continue
+            if (pl == lastHitPlane) hot = planes.size
+            planes.add(out)
+        }
+        val dots = ArrayList<Float>()
+        try { frame.acquirePointCloud().use { pc ->
+            val buf = pc.points
+            val n = buf.remaining() / 4
+            val step = maxOf(1, n / 250)
+            var i = 0
+            while (i < n) {
+                val b = buf.position() + 4 * i
+                if (buf.get(b + 3) > 0.3f) {
+                    val sp = projectXyz(camera, buf.get(b), buf.get(b + 1), buf.get(b + 2))
+                    if (sp != null) { dots.add(sp[0]); dots.add(sp[1]) }
+                }
+                i += step
+            }
+        } } catch (e: Exception) { /* nuvola non ancora disponibile: si salta questo frame */ }
+        overlay.planes = planes
+        overlay.hotPlane = hot
+        overlay.cloud = dots.toFloatArray()
+    }
+
     /** Trasforma un punto 3D in coordinate dello schermo (null se è dietro la camera). */
-    private fun project(camera: Camera, pose: Pose): FloatArray? {
+    private fun project(camera: Camera, pose: Pose): FloatArray? = projectXyz(camera, pose.tx(), pose.ty(), pose.tz())
+
+    private fun projectXyz(camera: Camera, wx: Float, wy: Float, wz: Float): FloatArray? {
         val view = FloatArray(16); val proj = FloatArray(16)
         camera.getViewMatrix(view, 0)
         camera.getProjectionMatrix(proj, 0, 0.05f, 100f)
-        val p = floatArrayOf(pose.tx(), pose.ty(), pose.tz(), 1f)
+        val p = floatArrayOf(wx, wy, wz, 1f)
         val v = FloatArray(4); val c = FloatArray(4)
         android.opengl.Matrix.multiplyMV(v, 0, view, 0, p, 0)
         android.opengl.Matrix.multiplyMV(c, 0, proj, 0, v, 0)

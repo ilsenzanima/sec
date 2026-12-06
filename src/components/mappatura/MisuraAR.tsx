@@ -28,7 +28,7 @@ function spiegaErrore(e: unknown): string {
 export default function MisuraAR({
   onFine,
 }: {
-  onFine: (punti: Punto[]) => void;
+  onFine: (punti: Punto[], dubbi?: number[]) => void;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const controlliRef = useRef<HTMLDivElement>(null);
@@ -62,7 +62,7 @@ export default function MisuraAR({
     if (await isNativeArAvailable()) {
       try {
         const pts = await measurePoints(3);
-        if (pts) onFine(pts);
+        if (pts) onFine(pts.punti, pts.dubbi);
       } catch (e) {
         setErrore(`Misura nativa non riuscita: ${e instanceof Error ? e.message : String(e)}`);
       }
