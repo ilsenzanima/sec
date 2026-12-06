@@ -58,8 +58,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     @Volatile private var undoRequested = false
     private val anchors = ArrayList<Anchor>(2)
     private var lastHit: Pose? = null
-    // Tipo di punto trovato: "depth" = sensore/profondità (ottimo), "point" = punto caratteristico (medio),
-    // "plane" = piano stimato (meno preciso), "lock" = piano orizzontale del primo punto (ottimo)
+    // Tipo di punto trovato: "plane" = piano rilevato e tracciato (preferito), "lock" = piano orizzontale
+    // del primo punto, "depth" = profondità (ripiego), "point" = punto isolato (ripiego, precisione bassa)
     private var lastHitKind = ""
     private var lastHitDistance = 0f
     private var depthOn = false
@@ -275,13 +275,17 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             }
             return
         }
-        // Primo punto (o misura di sola distanza): prima profondità, poi punti caratteristici, infine i piani
+        // Primo punto (o misura di sola distanza): PRIMA un piano rilevato e ben tracciato, con il puntino
+        // dentro i suoi bordi (quota coerente). Profondità e punti caratteristici solo come ripiego.
         val hits = frame.hitTest(viewportW / 2f, viewportH / 2f)
         fun pick(f: (HitResult) -> Boolean) = hits.firstOrNull(f)
-        val best = pick { it.trackable is DepthPoint }?.also { lastHitKind = "depth" }
+        val best = pick {
+            val t = it.trackable
+            t is Plane && t.trackingState == TrackingState.TRACKING && t.isPoseInPolygon(it.hitPose)
+        }?.also { lastHitKind = "plane" }
+            ?: pick { it.trackable is DepthPoint }?.also { lastHitKind = "depth" }
             ?: pick { val t = it.trackable; t is Point && t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL }
                 ?.also { lastHitKind = "point" }
-            ?: pick { val t = it.trackable; t is Plane && t.isPoseInPolygon(it.hitPose) }?.also { lastHitKind = "plane" }
         if (best != null) {
             lastHit = best.hitPose
             lastHitDistance = best.distance
@@ -332,10 +336,10 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             tracking && lastHit != null && lastHitDistance > 4.5f -> "far" to "Troppo lontano: avvicinati (meno di 4 metri) per misurare meglio."
             tracking && lastHit != null && lastHitDistance < 0.25f -> "near" to "Troppo vicino: allontana un po' il telefono."
             tracking && lastHit != null -> "ok" to when (lastHitKind) {
-                "depth" -> "Precisione ALTA (profondità). Allinea il puntino e premi «Fissa punto»."
-                "lock" -> "Precisione ALTA (stesso piano del primo punto). Allinea il puntino e premi «Fissa punto»."
-                "point" -> "Precisione MEDIA" + noDepth() + ". Allinea il puntino e premi «Fissa punto»."
-                else -> "Precisione BASSA (piano stimato)" + noDepth() + ": muovi il telefono per migliorare, o inquadra una zona con più dettagli."
+                "plane" -> "Precisione BUONA (piano rilevato). Allinea il puntino e premi «Fissa punto»."
+                "lock" -> "Precisione BUONA (stesso piano del primo punto). Allinea il puntino e premi «Fissa punto»."
+                "depth" -> "Piano non rilevato: uso la profondità, precisione RIDOTTA. Meglio muovere il telefono finché compare un piano."
+                else -> "Precisione BASSA (punto isolato)" + noDepth() + ": muovi il telefono per far rilevare il piano."
             }
             tracking && maxPoints > 2 && anchors.isNotEmpty() -> "nohit" to "Inquadra il pavimento (o il piano del primo punto), guardando un po' verso il basso."
             tracking -> "nohit" to "Tracciamento attivo, ma non vedo la superficie sotto il puntino. Muovi piano il telefono."
@@ -349,7 +353,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         val projected = anchors.map { project(camera, it.pose) }
         overlay.points = projected
-        overlay.targetOk = tracking && lastHit != null
+        overlay.targetLevel = if (!tracking || lastHit == null) 0 else if (lastHitKind == "plane" || lastHitKind == "lock") 2 else 1
         overlay.postInvalidate()
 
         val mm = distanceMm()
@@ -359,7 +363,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             runOnUiThread {
                 status.text = text
                 status.setBackgroundColor(when (key) {
-                    "ok" -> if (lastHitKind == "plane") Color.argb(190, 150, 90, 0) else Color.argb(190, 0, 110, 50)
+                    "ok" -> if (lastHitKind == "plane" || lastHitKind == "lock") Color.argb(190, 0, 110, 50) else Color.argb(190, 150, 90, 0)
                     "nohit", "init", "far", "near" -> Color.argb(190, 150, 90, 0)
                     else -> Color.argb(190, 160, 0, 0)
                 })
