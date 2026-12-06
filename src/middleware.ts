@@ -54,7 +54,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Tutte le rotte tranne file statici e immagini
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Tutte le rotte tranne file statici, immagini e la cartella /app/ (APK e version.json: devono
+    // essere scaricabili dall'app senza login)
+    "/((?!_next/static|_next/image|favicon.ico|app/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
