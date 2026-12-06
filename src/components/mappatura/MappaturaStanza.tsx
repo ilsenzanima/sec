@@ -13,26 +13,55 @@ import {
 } from "@/lib/mappatura/geometria";
 import { esportaPdf } from "@/lib/mappatura/pdf";
 
-type Supporto = { ok: boolean; motivo: string };
+type Supporto = { ok: boolean; motivo: string; dettagli: string[] };
 type Riga = { lato: string; angolo: string };
 
+// Browser "dentro un'altra app" (link aperto da chat, GitHub, ecc.): niente AR
+function browserIncorporato(ua: string) {
+  return /; wv\)|FBAN|FBAV|Instagram|Line\/|GSA\/|Telegram|WhatsApp/i.test(ua);
+}
+
 // Controlla PRIMA di avviare se il telefono/browser può fare la realtà aumentata
+// e spiega con chiarezza il motivo se non si può.
 function useSupportoAR(): Supporto | null {
   const [s, setS] = useState<Supporto | null>(null);
   useEffect(() => {
+    const ua = navigator.userAgent;
+    const chrome = /Chrome\/(\d+)/.exec(ua)?.[1];
+    const dettagli = [
+      `HTTPS: ${window.isSecureContext ? "sì" : "NO"}`,
+      `WebXR nel browser: ${navigator.xr ? "sì" : "NO"}`,
+      `Android: ${/Android/i.test(ua) ? "sì" : "NO"}`,
+      `Versione Chrome: ${chrome ?? "non è Chrome"}`,
+      `Browser dentro un'altra app: ${browserIncorporato(ua) ? "SÌ" : "no"}`,
+    ];
+    const fine = (ok: boolean, motivo: string, extra?: string) =>
+      setS({ ok, motivo, dettagli: extra ? [...dettagli, extra] : dettagli });
+
     if (!window.isSecureContext) {
-      setS({ ok: false, motivo: "La pagina non è in HTTPS: la fotocamera AR funziona solo con un indirizzo sicuro (https://)." });
+      fine(false, "La pagina non è in HTTPS: la fotocamera AR funziona solo con un indirizzo sicuro (https://).");
+    } else if (/iPhone|iPad|iPod/i.test(ua)) {
+      fine(false, "Su iPhone e iPad il browser non supporta la realtà aumentata web. Usa l'inserimento manuale.");
     } else if (!navigator.xr) {
-      setS({ ok: false, motivo: "Questo browser non supporta la realtà aumentata (WebXR). Serve Chrome su un telefono Android compatibile con ARCore. Su iPhone non è disponibile." });
+      fine(
+        false,
+        browserIncorporato(ua)
+          ? "Stai usando un browser dentro un'altra app (es. link aperto da una chat). Apri questo indirizzo direttamente in Chrome."
+          : "Questo browser non supporta la realtà aumentata (WebXR). Usa Chrome aggiornato su Android.",
+      );
     } else {
       navigator.xr
         .isSessionSupported("immersive-ar")
         .then((ok) =>
-          setS(ok
-            ? { ok: true, motivo: "" }
-            : { ok: false, motivo: "Questo dispositivo non supporta la misura in realtà aumentata (serve ARCore su Android)." }),
+          fine(
+            ok,
+            ok
+              ? ""
+              : "Chrome dice che questo telefono non può fare AR web. Di solito manca o è vecchio \"Google Play Services per AR\" (ARCore): installalo o aggiornalo dal Play Store, poi riapri la pagina.",
+            `Supporto immersive-ar: ${ok ? "sì" : "NO"}`,
+          ),
         )
-        .catch(() => setS({ ok: false, motivo: "Non riesco a verificare la compatibilità AR di questo dispositivo." }));
+        .catch((e) => fine(false, "Non riesco a verificare la compatibilità AR di questo dispositivo.", `Errore: ${e}`));
     }
   }, []);
   return s;
@@ -92,7 +121,17 @@ export default function MappaturaStanza() {
         {modo === "ar" && (
           <div className="stack">
             {supporto === null && <p className="muted">Controllo compatibilità…</p>}
-            {supporto && !supporto.ok && <p className="error">{supporto.motivo} Usa l&apos;inserimento manuale.</p>}
+            {supporto && !supporto.ok && <p className="error">{supporto.motivo} Intanto puoi usare l&apos;inserimento manuale.</p>}
+            {supporto && (
+              <details className="small">
+                <summary>Dettagli tecnici (per capire perché)</summary>
+                <ul>
+                  {supporto.dettagli.map((d) => (
+                    <li key={d}>{d}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {supporto?.ok && (
               <>
                 <ol className="istruzioni">

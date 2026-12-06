@@ -9,6 +9,21 @@ import { distanza, fmtMetri, type Punto } from "@/lib/mappatura/geometria";
 // parete...). Un tocco sullo schermo conferma il punto.
 // Nella piantina contano solo x e z (la vista dall'alto), l'altezza si ignora.
 
+// Traduce l'errore tecnico in una frase comprensibile
+function spiegaErrore(e: unknown): string {
+  const nome = e instanceof DOMException || e instanceof Error ? e.name : "";
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg === "DOM_OVERLAY")
+    return "Il tuo Chrome non permette di mostrare mirino e pulsanti sopra la fotocamera. Aggiorna Chrome dal Play Store e riprova.";
+  if (nome === "NotAllowedError" || nome === "SecurityError")
+    return "Permesso negato: consenti l'uso della fotocamera per questo sito (icona del lucchetto accanto all'indirizzo > Permessi) e riprova.";
+  if (nome === "NotSupportedError")
+    return "Questo telefono o questa versione di Chrome non supporta le funzioni AR richieste (hit-test). Aggiorna Chrome e \"Google Play Services per AR\".";
+  if (nome === "InvalidStateError")
+    return "Un'altra sessione fotocamera è già aperta: chiudi le altre app che usano la fotocamera e riprova.";
+  return `Non riesco ad avviare la realtà aumentata (${nome || "errore"}: ${msg}).`;
+}
+
 export default function MisuraAR({
   onFine,
 }: {
@@ -58,6 +73,11 @@ export default function MisuraAR({
         domOverlay: { root: overlay },
       });
       sessioneRef.current = session;
+      // Senza dom-overlay non si vedrebbero mirino e pulsanti: meglio fermarsi
+      if (!session.domOverlayState) {
+        await session.end().catch(() => {});
+        throw new Error("DOM_OVERLAY");
+      }
 
       const gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true });
       if (!gl) throw new Error("WebGL non disponibile");
@@ -114,11 +134,7 @@ export default function MisuraAR({
     } catch (e) {
       overlay.style.display = "none";
       setAttivo(false);
-      setErrore(
-        e instanceof Error
-          ? `Non riesco ad avviare la realtà aumentata: ${e.message}`
-          : "Non riesco ad avviare la realtà aumentata.",
-      );
+      setErrore(spiegaErrore(e));
     }
   }
 
