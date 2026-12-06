@@ -41,4 +41,13 @@ In locale vanno in `.env.local`; su Vercel in Project > Settings > Environment V
 - `src/middleware.ts`: protegge le pagine e rimanda al login se non sei autenticato
 - `src/app/login`: pagina di login e azioni di login/logout
 - `src/app/(dashboard)`: pagine protette (home, Lastre, Viti e struttura)
+- `src/app/(dashboard)/mappatura-stanza` + `src/components/mappatura` + `src/lib/mappatura`: strumento Mappatura stanza (AR WebXR, ripiego manuale, piantina SVG, export PDF)
 - `src/lib/supabase`: client Supabase per browser e server
+
+## Mappatura stanza
+
+Disegna la piantina di una stanza e la esporta in PDF.
+
+- **Con AR**: serve Chrome su Android (ARCore) e una pagina in **HTTPS** (es. anteprima Vercel). Il puntino al centro va allineato con l'angolo, un tocco conferma il punto.
+- **Senza AR** (es. iPhone): inserimento manuale di lati e angoli.
+- Precisione indicativa 1-3 cm in buone condizioni.

@@ -34,6 +34,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_DISTANCE_MM = "distance_mm"
         const val EXTRA_POINTS = "points"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_MIN_POINTS = "min_points"
+        const val EXTRA_MAX_POINTS = "max_points"
     }
 
     private lateinit var glView: GLSurfaceView
@@ -56,6 +58,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     @Volatile private var undoRequested = false
     private val anchors = ArrayList<Anchor>(2)
     private var lastHit: Pose? = null
+    private var minPoints = 2
+    private var maxPoints = 2
     private var lastStatusKey = ""
     private var lastDistanceMm = -1.0
 
@@ -66,6 +70,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        maxPoints = intent.getIntExtra(EXTRA_MAX_POINTS, 2).coerceAtLeast(2)
+        minPoints = intent.getIntExtra(EXTRA_MIN_POINTS, 2).coerceIn(2, maxPoints)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildUi())
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -104,7 +110,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         distanceText = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
-            text = "Punti fissati: 0 di 2"
+            text = "Punti fissati: 0"
         }
         bottom.addView(distanceText)
 
@@ -115,7 +121,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         undoBtn = btn("Annulla") { undoRequested = true }
         fixBtn = btn("Fissa punto") { fixRequested = true }
-        confirmBtn = btn("Conferma") { confirm() }
+        confirmBtn = btn("Fine") { confirm() }
         confirmBtn.isEnabled = false
         bottom.addView(row)
 
@@ -128,7 +134,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private fun confirm() {
         val pts = ArrayList<Float>()
         for (a in anchors) { val t = a.pose.translation; pts.add(t[0]); pts.add(t[1]); pts.add(t[2]) }
-        if (anchors.size < 2) return
+        if (anchors.size < minPoints) return
         val data = Intent()
             .putExtra(EXTRA_DISTANCE_MM, distanceMm())
             .putExtra(EXTRA_POINTS, pts.toFloatArray())
@@ -249,13 +255,14 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         if (fixRequested) {
             fixRequested = false
             val pose = lastHit
-            if (pose != null && anchors.size < 2) anchors.add(s.createAnchor(pose))
+            if (pose != null && anchors.size < maxPoints) anchors.add(s.createAnchor(pose))
         }
     }
 
     private fun distanceMm(): Double {
         if (anchors.size < 2) return 0.0
-        val a = anchors[0].pose.translation; val b = anchors[1].pose.translation
+        // ultimo tratto misurato (per due soli punti è la distanza tra loro)
+        val a = anchors[anchors.size - 2].pose.translation; val b = anchors[anchors.size - 1].pose.translation
         val dx = a[0] - b[0]; val dy = a[1] - b[1]; val dz = a[2] - b[2]
         return sqrt((dx * dx + dy * dy + dz * dz).toDouble()) * 1000.0
     }
@@ -291,13 +298,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                     "nohit", "init" -> Color.argb(190, 150, 90, 0)
                     else -> Color.argb(190, 160, 0, 0)
                 })
-                distanceText.text = when (count) {
-                    0 -> "Punti fissati: 0 di 2"
-                    1 -> "Punti fissati: 1 di 2"
-                    else -> "Distanza: %.1f cm".format(mm / 10.0)
+                distanceText.text = when {
+                    count < 2 -> "Punti fissati: $count"
+                    maxPoints == 2 -> "Distanza: %.1f cm".format(mm / 10.0)
+                    else -> "Punti: $count · ultimo lato: %.1f cm".format(mm / 10.0)
                 }
-                fixBtn.isEnabled = key == "ok" && count < 2
-                confirmBtn.isEnabled = count == 2
+                fixBtn.isEnabled = key == "ok" && count < maxPoints
+                confirmBtn.isEnabled = count >= minPoints
                 undoBtn.isEnabled = count > 0
             }
         }
