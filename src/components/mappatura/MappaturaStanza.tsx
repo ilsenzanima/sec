@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import MisuraAR from "./MisuraAR";
 import Piantina from "./Piantina";
 import CorreggiPiantina from "./CorreggiPiantina";
+import ApertureEditor from "./ApertureEditor";
 import {
   area,
   fmtMetri,
@@ -11,6 +12,7 @@ import {
   perimetro,
   puntiDaLati,
   distanza,
+  type Apertura,
   type Punto,
 } from "@/lib/mappatura/geometria";
 import { esportaPdf } from "@/lib/mappatura/pdf";
@@ -103,6 +105,8 @@ export default function MappaturaStanza() {
   const [puntiAR, setPuntiAR] = useState<Punto[] | null>(null);
   const [dubbi, setDubbi] = useState<number[]>([]); // angoli presi con tracciamento ridotto
   // Correzioni a mano: valgono solo per la misura da cui partono (se ne fai una nuova si azzerano)
+  // Porte e finestre: come le correzioni, valgono per la misura corrente
+  const [ap, setAp] = useState<{ base: Punto[] | null; items: Apertura[] } | null>(null);
   const [mod, setMod] = useState<{ base: Punto[] | null; punti: Punto[] } | null>(null);
   const [righe, setRighe] = useState<Riga[]>(
     Array.from({ length: 4 }, () => ({ lato: "", angolo: "90" })),
@@ -123,6 +127,7 @@ export default function MappaturaStanza() {
 
   const base = modo === "ar" ? puntiAR : (manuale?.punti ?? null);
   const punti = mod && mod.base === base ? mod.punti : base;
+  const aperture = ap && ap.base === base ? ap.items : [];
   const metodo = modo === "ar" ? "realtà aumentata" : "inserimento manuale";
 
   function aggiorna(i: number, campo: keyof Riga, v: string) {
@@ -237,8 +242,10 @@ export default function MappaturaStanza() {
           <Piantina
             punti={punti}
             dubbi={modo === "ar" ? dubbi : []}
+            aperture={aperture}
             onSposta={(i, nuovo) => setMod({ base, punti: punti.map((q, j) => (j === i ? nuovo : q)) })}
           />
+          <ApertureEditor punti={punti} aperture={aperture} onChange={(items) => setAp({ base, items })} />
           <CorreggiPiantina
             punti={punti}
             modificata={!!(mod && mod.base === base)}
@@ -249,7 +256,7 @@ export default function MappaturaStanza() {
             <strong>Area:</strong> {fmtMq(area(punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(punti))}
           </p>
           {punti.length === 4 && <ControlloDiagonali punti={punti} />}
-          <button type="button" onClick={() => esportaPdf(punti, nome, metodo)}>
+          <button type="button" onClick={() => esportaPdf(punti, nome, metodo, aperture)}>
             Scarica PDF
           </button>
         </div>

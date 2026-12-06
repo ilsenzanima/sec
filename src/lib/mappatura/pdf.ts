@@ -1,4 +1,4 @@
-import { costruisciPiantina, fmtMetri, fmtMq, type Punto } from "./geometria";
+import { costruisciPiantina, descriviApertura, fmtMetri, fmtMq, sigle, trattoApertura, type Apertura, type Punto } from "./geometria";
 
 // Esporta la piantina in PDF (A4 verticale), disegnata in vettoriale.
 // jsPDF viene caricato solo quando serve, per non appesantire la pagina.
@@ -6,6 +6,7 @@ export async function esportaPdf(
   punti: Punto[],
   nomeStanza: string,
   metodo: string,
+  aperture: Apertura[] = [],
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
@@ -41,6 +42,28 @@ export async function esportaPdf(
   rel.push([p.punti[0].x - p.punti[p.punti.length - 1].x, p.punti[0].y - p.punti[p.punti.length - 1].y]);
   doc.lines(rel, X0 + p.punti[0].x, Y0 + p.punti[0].y, [1, 1], "FD", true);
 
+  // Porte (arancione) e finestre (azzurro) sui lati
+  const sig = sigle(aperture);
+  aperture.forEach((a) => {
+    const A = p.punti[a.lato];
+    const B = p.punti[(a.lato + 1) % p.punti.length];
+    const lungh = p.lati[a.lato]?.lunghezza ?? 0;
+    if (!A || !B) return;
+    const [t0, t1] = trattoApertura(a, lungh);
+    if (t1 <= t0) return;
+    const x0 = X0 + A.x + (B.x - A.x) * t0, y0 = Y0 + A.y + (B.y - A.y) * t0;
+    const x1 = X0 + A.x + (B.x - A.x) * t1, y1 = Y0 + A.y + (B.y - A.y) * t1;
+    if (a.tipo === "porta") doc.setDrawColor(245, 158, 11);
+    else doc.setDrawColor(6, 182, 212);
+    doc.setLineWidth(1.8);
+    doc.line(x0, y0, x1, y1);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(28, 37, 48);
+    doc.text(sig[a.id], (x0 + x1) / 2, (y0 + y1) / 2 - 2.5, { align: "center" });
+  });
+  doc.setFont("helvetica", "normal");
+
   // Quote dei lati
   doc.setFontSize(9);
   doc.setTextColor(28, 37, 48);
@@ -65,6 +88,11 @@ export async function esportaPdf(
   doc.text(`Area: ${fmtMq(p.area)}`, 15, 220);
   doc.text(`Perimetro: ${fmtMetri(p.perimetro)}`, 15, 227);
   doc.text(`Lati: ${p.lati.length}`, 15, 234);
+  if (aperture.length) {
+    doc.setFontSize(9);
+    doc.text("Porte e finestre:", 15, 243);
+    aperture.slice(0, 8).forEach((a, i) => doc.text(descriviApertura(a, sig[a.id]), 15, 249 + i * 4.5, { maxWidth: 180 }));
+  }
 
   doc.setFontSize(8);
   doc.setTextColor(120);

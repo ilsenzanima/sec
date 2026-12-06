@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { costruisciPiantina, fmtMetri, fmtMq, type Punto } from "@/lib/mappatura/geometria";
+import { costruisciPiantina, fmtMetri, fmtMq, sigle, trattoApertura, type Apertura, type Punto } from "@/lib/mappatura/geometria";
 
 // Disegna la piantina in SVG: stanza + quote dei lati + area al centro.
 // Se è passato onSposta, gli angoli si possono trascinare con il dito/mouse per correggerli a mano.
@@ -10,10 +10,12 @@ export default function Piantina({
   punti,
   onSposta,
   dubbi = [],
+  aperture = [],
 }: {
   punti: Punto[];
   onSposta?: (indice: number, nuovo: Punto) => void;
   dubbi?: number[];
+  aperture?: Apertura[];
 }) {
   const L = 600;
   const A = 460;
@@ -23,6 +25,7 @@ export default function Piantina({
     y: p.punti.reduce((s, q) => s + q.y, 0) / p.punti.length,
   };
 
+  const sig = sigle(aperture);
   const svgRef = useRef<SVGSVGElement>(null);
   // Durante il trascinamento si usa lo stato di partenza come riferimento (così il calcolo non "scappa")
   const [drag, setDrag] = useState<{ i: number; px: Punto[]; metri: Punto[]; scala: number } | null>(null);
@@ -65,9 +68,33 @@ export default function Piantina({
         strokeWidth={3}
         strokeLinejoin="round"
       />
+      {/* porte (arancione) e finestre (azzurro): un tratto sul lato, senza spezzarlo */}
+      {aperture.map((a) => {
+        const A = p.punti[a.lato];
+        const B = p.punti[(a.lato + 1) % p.punti.length];
+        const lungh = p.lati[a.lato]?.lunghezza ?? 0;
+        if (!A || !B) return null;
+        const [t0, t1] = trattoApertura(a, lungh);
+        if (t1 <= t0) return null;
+        const x0 = A.x + (B.x - A.x) * t0, y0 = A.y + (B.y - A.y) * t0;
+        const x1 = A.x + (B.x - A.x) * t1, y1 = A.y + (B.y - A.y) * t1;
+        const colore = a.tipo === "porta" ? "#f59e0b" : "#06b6d4";
+        return (
+          <g key={a.id} style={{ pointerEvents: "none" }}>
+            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={9} strokeLinecap="butt" />
+            {a.tipo === "finestra" && <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#fff" strokeWidth={2.5} />}
+            <text x={(x0 + x1) / 2} y={(y0 + y1) / 2} dy={-12} textAnchor="middle" fontSize={12} fontWeight={700} fill="#1c2530">
+              {sig[a.id]}
+            </text>
+          </g>
+        );
+      })}
       {p.punti.map((q, i) => (
         <g key={i}>
           <circle cx={q.x} cy={q.y} r={dubbi.includes(i) ? 6 : 4} fill={dubbi.includes(i) ? "#f59e0b" : "#2563eb"} />
+          <text x={q.x} y={q.y} dx={q.x < centro.x ? -12 : 12} dy={q.y < centro.y ? -10 : 16} textAnchor="middle" fontSize={11} fill="#64748b" style={{ pointerEvents: "none" }}>
+            {i + 1}
+          </text>
           {onSposta && (
             // cerchio trasparente più grande: più facile da afferrare col dito
             <circle
