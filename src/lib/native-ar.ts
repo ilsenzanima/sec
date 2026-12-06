@@ -12,6 +12,7 @@ type NativeArPlugin = {
     cancelled: boolean;
     distanceMm?: number; // distanza tra i due punti, in millimetri
     points?: { x: number; y: number; z: number }[]; // metri; y = altezza, x e z = pianta
+    lowConfidence?: number[]; // indici dei punti fissati con tracciamento ridotto
     source?: string;
     error?: string;
   }>;
@@ -103,15 +104,16 @@ export function appiattisciSulPiano(pts: P3[]): { x: number; y: number }[] {
 
 /**
  * Misura i punti di una stanza (angoli) con la schermata AR nativa.
- * Restituisce i punti già appiattiti sul loro piano, in metri, oppure null se l'utente annulla.
+ * Restituisce i punti già appiattiti sul loro piano (metri) e gli indici dei punti poco affidabili,
+ * oppure null se l'utente annulla.
  */
 export async function measurePoints(
   minPoints = 3,
   maxPoints = 50,
-): Promise<{ x: number; y: number }[] | null> {
+): Promise<{ punti: { x: number; y: number }[]; dubbi: number[] } | null> {
   const p = plugin();
   if (!p) return null;
   const r = await p.measure({ minPoints, maxPoints });
   if (r.cancelled || !r.points || r.points.length < minPoints) return null;
-  return appiattisciSulPiano(r.points);
+  return { punti: appiattisciSulPiano(r.points), dubbi: r.lowConfidence ?? [] };
 }

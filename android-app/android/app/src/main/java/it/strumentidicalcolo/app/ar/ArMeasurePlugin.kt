@@ -54,6 +54,9 @@ class ArMeasurePlugin : Plugin() {
                 p.put("x", pts[i].toDouble()); p.put("y", pts[i + 1].toDouble()); p.put("z", pts[i + 2].toDouble())
                 arr.put(p); i += 3
             }
+            val low = JSArray()
+            (data.getIntArrayExtra(ArMeasureActivity.EXTRA_LOW) ?: IntArray(0)).forEach { low.put(it) }
+            ret.put("lowConfidence", low) // indici dei punti presi con tracciamento ridotto
             ret.put("cancelled", false)
             ret.put("distanceMm", Math.round(mm))
             ret.put("points", arr) // coordinate in metri, solo per eventuali usi futuri

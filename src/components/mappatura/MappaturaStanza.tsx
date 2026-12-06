@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import MisuraAR from "./MisuraAR";
 import Piantina from "./Piantina";
+import CorreggiPiantina from "./CorreggiPiantina";
 import {
   area,
   fmtMetri,
@@ -100,6 +101,9 @@ export default function MappaturaStanza() {
   const [modo, setModo] = useState<"ar" | "manuale">("ar");
   const [nome, setNome] = useState("");
   const [puntiAR, setPuntiAR] = useState<Punto[] | null>(null);
+  const [dubbi, setDubbi] = useState<number[]>([]); // angoli presi con tracciamento ridotto
+  // Correzioni a mano: valgono solo per la misura da cui partono (se ne fai una nuova si azzerano)
+  const [mod, setMod] = useState<{ base: Punto[] | null; punti: Punto[] } | null>(null);
   const [righe, setRighe] = useState<Riga[]>(
     Array.from({ length: 4 }, () => ({ lato: "", angolo: "90" })),
   );
@@ -117,7 +121,8 @@ export default function MappaturaStanza() {
     return puntiDaLati(lati, angoli);
   }, [righe]);
 
-  const punti = modo === "ar" ? puntiAR : (manuale?.punti ?? null);
+  const base = modo === "ar" ? puntiAR : (manuale?.punti ?? null);
+  const punti = mod && mod.base === base ? mod.punti : base;
   const metodo = modo === "ar" ? "realtà aumentata" : "inserimento manuale";
 
   function aggiorna(i: number, campo: keyof Riga, v: string) {
@@ -170,7 +175,12 @@ export default function MappaturaStanza() {
                   Precisione indicativa: circa 1-3 cm in buone condizioni (luce buona, superfici non lisce),
                   ma può essere peggiore. Per le misure importanti ricontrolla con il metro.
                 </p>
-                <MisuraAR onFine={setPuntiAR} />
+                <MisuraAR
+                  onFine={(pts, d) => {
+                    setPuntiAR(pts);
+                    setDubbi(d ?? []);
+                  }}
+                />
               </>
             )}
           </div>
@@ -218,7 +228,23 @@ export default function MappaturaStanza() {
       {punti && punti.length >= 3 && (
         <div className="card stack" style={{ marginTop: "1rem" }}>
           <h2>{nome.trim() || "Piantina"}</h2>
-          <Piantina punti={punti} />
+          {modo === "ar" && dubbi.length > 0 && !(mod && mod.base === base) && (
+            <p className="error">
+              {dubbi.length === 1 ? "Un angolo è stato preso" : `${dubbi.length} angoli sono stati presi`} con tracciamento
+              ridotto (in arancione sul disegno): potrebbero essere fuori posto. Trascinali nella posizione giusta o correggi le misure sotto.
+            </p>
+          )}
+          <Piantina
+            punti={punti}
+            dubbi={modo === "ar" ? dubbi : []}
+            onSposta={(i, nuovo) => setMod({ base, punti: punti.map((q, j) => (j === i ? nuovo : q)) })}
+          />
+          <CorreggiPiantina
+            punti={punti}
+            modificata={!!(mod && mod.base === base)}
+            onChange={(pts) => setMod({ base, punti: pts })}
+            onRipristina={() => setMod(null)}
+          />
           <p>
             <strong>Area:</strong> {fmtMq(area(punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(punti))}
           </p>
