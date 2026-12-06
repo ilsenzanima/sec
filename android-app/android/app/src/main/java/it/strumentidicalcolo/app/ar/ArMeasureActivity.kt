@@ -214,7 +214,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             if (viewportChanged) {
                 @Suppress("DEPRECATION")
                 val rotation = windowManager.defaultDisplay.rotation
-                s.setDisplayOrientedGeometry(rotation, viewportW, viewportH)
+                s.setDisplayGeometry(rotation, viewportW, viewportH)
                 viewportChanged = false
             }
             val frame = s.update()
