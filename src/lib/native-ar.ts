@@ -54,10 +54,56 @@ export async function measureNative(): Promise<number | null> {
   return r.distanceMm;
 }
 
+type P3 = { x: number; y: number; z: number };
+
+const sub = (a: P3, b: P3): P3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const dot = (a: P3, b: P3) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a: P3, b: P3): P3 => ({
+  x: a.y * b.z - a.z * b.y,
+  y: a.z * b.x - a.x * b.z,
+  z: a.x * b.y - a.y * b.x,
+});
+const norm = (a: P3) => Math.hypot(a.x, a.y, a.z);
+const unit = (a: P3): P3 => {
+  const n = norm(a) || 1;
+  return { x: a.x / n, y: a.y / n, z: a.z / n };
+};
+
+/**
+ * Appiattisce punti 3D (metri, y = alto) sul piano che meglio li interpola.
+ * Il piano si ricava dalla normale del poligono (metodo di Newell). Su un pavimento è la vista
+ * dall'alto; su una parete o una superficie inclinata area e lati restano veri, non "accorciati".
+ */
+export function appiattisciSulPiano(pts: P3[]): { x: number; y: number }[] {
+  const dallAlto = pts.map((q) => ({ x: q.x, y: q.z }));
+  if (pts.length < 3) return dallAlto;
+  let n: P3 = { x: 0, y: 0, z: 0 };
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    n = { x: n.x + (a.y - b.y) * (a.z + b.z), y: n.y + (a.z - b.z) * (a.x + b.x), z: n.z + (a.x - b.x) * (a.y + b.y) };
+  });
+  if (norm(n) < 1e-6) return dallAlto; // punti allineati: nessun piano
+  n = unit(n);
+  if (n.y < 0) n = { x: -n.x, y: -n.y, z: -n.z }; // normale verso l'alto
+  // asse u: l'asse x del mondo proiettato sul piano (altrimenti il primo lato)
+  let u: P3 = sub({ x: 1, y: 0, z: 0 }, { x: n.x * n.x, y: n.x * n.y, z: n.x * n.z });
+  if (norm(u) < 0.2) {
+    const e = sub(pts[1], pts[0]);
+    const d = dot(e, n);
+    u = sub(e, { x: n.x * d, y: n.y * d, z: n.z * d });
+  }
+  u = unit(u);
+  const v = cross(u, n); // per un piano orizzontale coincide con l'asse z (come la vista dall'alto)
+  const o = pts[0];
+  return pts.map((q) => {
+    const r = sub(q, o);
+    return { x: dot(r, u), y: dot(r, v) };
+  });
+}
+
 /**
  * Misura i punti di una stanza (angoli) con la schermata AR nativa.
- * Restituisce i punti visti dall'alto in metri ({x, y} dove y è l'asse "z" del mondo AR,
- * come fa anche la versione WebXR), oppure null se l'utente annulla.
+ * Restituisce i punti già appiattiti sul loro piano, in metri, oppure null se l'utente annulla.
  */
 export async function measurePoints(
   minPoints = 3,
@@ -67,5 +113,5 @@ export async function measurePoints(
   if (!p) return null;
   const r = await p.measure({ minPoints, maxPoints });
   if (r.cancelled || !r.points || r.points.length < minPoints) return null;
-  return r.points.map((q) => ({ x: q.x, y: q.z }));
+  return appiattisciSulPiano(r.points);
 }

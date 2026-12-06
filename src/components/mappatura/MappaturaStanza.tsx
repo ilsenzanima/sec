@@ -9,6 +9,7 @@ import {
   fmtMq,
   perimetro,
   puntiDaLati,
+  distanza,
   type Punto,
 } from "@/lib/mappatura/geometria";
 import { esportaPdf } from "@/lib/mappatura/pdf";
@@ -73,6 +74,23 @@ function useSupportoAR(): Supporto | null {
     }
   }, []);
   return s;
+}
+
+// Con 4 angoli: in un rettangolo le due diagonali sono uguali. Se differiscono molto, i punti
+// sono probabilmente imprecisi (oppure la stanza non è rettangolare: in quel caso va bene così).
+function ControlloDiagonali({ punti }: { punti: Punto[] }) {
+  const d1 = distanza(punti[0], punti[2]);
+  const d2 = distanza(punti[1], punti[3]);
+  const diff = Math.abs(d1 - d2);
+  const sospetto = diff > 0.05 && (diff / Math.max(d1, d2)) * 100 > 2;
+  return (
+    <p className={sospetto ? "error" : "muted small"}>
+      Controllo diagonali: {fmtMetri(d1)} e {fmtMetri(d2)} (differenza {Math.round(diff * 100)} cm).{" "}
+      {sospetto
+        ? "Se la stanza è rettangolare le diagonali dovrebbero essere uguali: i punti potrebbero essere imprecisi, ripeti la misura con più luce."
+        : "Coerente con un rettangolo."}
+    </p>
+  );
 }
 
 const num = (v: string) => parseFloat(v.replace(",", "."));
@@ -204,6 +222,7 @@ export default function MappaturaStanza() {
           <p>
             <strong>Area:</strong> {fmtMq(area(punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(punti))}
           </p>
+          {punti.length === 4 && <ControlloDiagonali punti={punti} />}
           <button type="button" onClick={() => esportaPdf(punti, nome, metodo)}>
             Scarica PDF
           </button>

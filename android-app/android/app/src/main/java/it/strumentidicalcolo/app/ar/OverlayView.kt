@@ -10,7 +10,8 @@ import android.view.View
 class OverlayView(context: Context) : View(context) {
     // Punti fissati già proiettati sullo schermo (null = fuori inquadratura)
     @Volatile var points: List<FloatArray?> = emptyList()
-    @Volatile var targetOk: Boolean = false
+    // 0 = nessuna superficie (rosso), 1 = ripiego con precisione ridotta (arancione), 2 = piano valido (verde)
+    @Volatile var targetLevel: Int = 0
 
     private val d = resources.displayMetrics.density
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -30,10 +31,14 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawCircle(p[0], p[1], 7 * d, pt)
             canvas.drawCircle(p[0], p[1], 7 * d, ptRing)
         }
-        // Puntino centrale: verde se si può fissare, rosso altrimenti
+        // Puntino centrale: verde = piano valido, arancione = precisione ridotta, rosso = niente superficie
         val cx = width / 2f
         val cy = height / 2f
-        dot.color = if (targetOk) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
+        dot.color = when (targetLevel) {
+            2 -> Color.parseColor("#00E676")
+            1 -> Color.parseColor("#FFA726")
+            else -> Color.parseColor("#FF5252")
+        }
         canvas.drawCircle(cx, cy, 14 * d, ring)
         canvas.drawCircle(cx, cy, 4 * d, dot)
     }
