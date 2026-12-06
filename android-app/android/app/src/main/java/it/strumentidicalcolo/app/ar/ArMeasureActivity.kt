@@ -58,6 +58,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     @Volatile private var undoRequested = false
     private val anchors = ArrayList<Anchor>(2)
     private var lastHit: Pose? = null
+    // Tipo di punto trovato: "depth" = sensore/profondità (ottimo), "point" = punto caratteristico (medio),
+    // "plane" = piano stimato (meno preciso), "lock" = piano orizzontale del primo punto (ottimo)
+    private var lastHitKind = ""
+    private var lastHitDistance = 0f
+    private var depthOn = false
+    // ultimi punti trovati: mediati al momento di "Fissa punto" per ridurre il tremolio della mano
+    private val recentHits = ArrayDeque<FloatArray>()
     private var minPoints = 2
     private var maxPoints = 2
     private var lastStatusKey = ""
@@ -163,7 +170,10 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                     focusMode = Config.FocusMode.AUTO
                     planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                     // La profondità (se il telefono la supporta) rende la misura più precisa
-                    if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) depthMode = Config.DepthMode.AUTOMATIC
+                    if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
+                        depthMode = Config.DepthMode.AUTOMATIC
+                        depthOn = true
+                    }
                 }
                 s.configure(config)
                 session = s
@@ -230,21 +240,68 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
             // Cerca la superficie sotto il puntino centrale
             lastHit = null
-            if (tracking) {
-                val hit = frame.hitTest(viewportW / 2f, viewportH / 2f).firstOrNull { h ->
-                    val t = h.trackable
-                    (t is Plane && t.isPoseInPolygon(h.hitPose)) ||
-                        t is DepthPoint ||
-                        (t is Point && t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL)
-                }
-                lastHit = hit?.hitPose
-            }
+            lastHitKind = ""
+            if (tracking) findTarget(frame, camera)
+            val h = lastHit
+            if (h != null) {
+                recentHits.addLast(floatArrayOf(h.tx(), h.ty(), h.tz()))
+                while (recentHits.size > 6) recentHits.removeFirst()
+            } else recentHits.clear()
 
             handleButtons(s)
             publishUi(camera, tracking)
         } catch (e: Throwable) {
             // un singolo frame andato male non deve far chiudere la schermata
         }
+    }
+
+    /** Sceglie il punto da misurare sotto il puntino, privilegiando le fonti più precise. */
+    private fun findTarget(frame: Frame, camera: Camera) {
+        val camPose = camera.displayOrientedPose
+        val o = camPose.translation
+        // Per le stanze (più di 2 punti): dopo il primo punto, gli altri vengono presi sullo STESSO piano
+        // orizzontale (pavimento/gradino). Il raggio dello schermo viene intersecato con quel piano:
+        // niente più errori di altezza che deformano la figura.
+        if (maxPoints > 2 && anchors.isNotEmpty()) {
+            val lockY = anchors[0].pose.ty()
+            val d = camPose.rotateVector(floatArrayOf(0f, 0f, -1f)) // direzione in cui guarda la camera
+            if (kotlin.math.abs(d[1]) > 0.05f) {
+                val t = (lockY - o[1]) / d[1]
+                if (t in 0.2f..8f) {
+                    lastHit = Pose.makeTranslation(o[0] + d[0] * t, lockY, o[2] + d[2] * t)
+                    lastHitKind = "lock"
+                    lastHitDistance = t
+                }
+            }
+            return
+        }
+        // Primo punto (o misura di sola distanza): prima profondità, poi punti caratteristici, infine i piani
+        val hits = frame.hitTest(viewportW / 2f, viewportH / 2f)
+        fun pick(f: (HitResult) -> Boolean) = hits.firstOrNull(f)
+        val best = pick { it.trackable is DepthPoint }?.also { lastHitKind = "depth" }
+            ?: pick { val t = it.trackable; t is Point && t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL }
+                ?.also { lastHitKind = "point" }
+            ?: pick { val t = it.trackable; t is Plane && t.isPoseInPolygon(it.hitPose) }?.also { lastHitKind = "plane" }
+        if (best != null) {
+            lastHit = best.hitPose
+            lastHitDistance = best.distance
+        }
+    }
+
+    private fun noDepth() = if (depthOn) "" else " - questo telefono non ha la profondità ARCore"
+
+    /** Posizione da fissare: media degli ultimi istanti (la mano trema mentre si preme). */
+    private fun steadyPose(): Pose? {
+        val last = lastHit ?: return null
+        if (recentHits.size < 3) return last
+        val n = recentHits.size
+        val m = FloatArray(3)
+        for (p in recentHits) { m[0] += p[0] / n; m[1] += p[1] / n; m[2] += p[2] / n }
+        // se i punti sono sparpagliati (>3 cm) la mano si sta muovendo: meglio l'ultimo
+        val spread = recentHits.maxOf {
+            sqrt(((it[0] - m[0]) * (it[0] - m[0]) + (it[1] - m[1]) * (it[1] - m[1]) + (it[2] - m[2]) * (it[2] - m[2])).toDouble())
+        }
+        return if (spread < 0.03) Pose.makeTranslation(m[0], m[1], m[2]) else last
     }
 
     private fun handleButtons(s: Session) {
@@ -254,7 +311,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         if (fixRequested) {
             fixRequested = false
-            val pose = lastHit
+            val pose = steadyPose()
             if (pose != null && anchors.size < maxPoints) anchors.add(s.createAnchor(pose))
         }
     }
@@ -272,7 +329,15 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         // Messaggio di stato del tracciamento, in italiano semplice
         val (key, text) = when {
             camera.trackingState == TrackingState.STOPPED -> "stop" to "Tracciamento fermo. Chiudi e riapri la misura."
-            tracking && lastHit != null -> "ok" to "Tracciamento buono. Allinea il puntino e premi «Fissa punto»."
+            tracking && lastHit != null && lastHitDistance > 4.5f -> "far" to "Troppo lontano: avvicinati (meno di 4 metri) per misurare meglio."
+            tracking && lastHit != null && lastHitDistance < 0.25f -> "near" to "Troppo vicino: allontana un po' il telefono."
+            tracking && lastHit != null -> "ok" to when (lastHitKind) {
+                "depth" -> "Precisione ALTA (profondità). Allinea il puntino e premi «Fissa punto»."
+                "lock" -> "Precisione ALTA (stesso piano del primo punto). Allinea il puntino e premi «Fissa punto»."
+                "point" -> "Precisione MEDIA" + noDepth() + ". Allinea il puntino e premi «Fissa punto»."
+                else -> "Precisione BASSA (piano stimato)" + noDepth() + ": muovi il telefono per migliorare, o inquadra una zona con più dettagli."
+            }
+            tracking && maxPoints > 2 && anchors.isNotEmpty() -> "nohit" to "Inquadra il pavimento (o il piano del primo punto), guardando un po' verso il basso."
             tracking -> "nohit" to "Tracciamento attivo, ma non vedo la superficie sotto il puntino. Muovi piano il telefono."
             else -> when (camera.trackingFailureReason) {
                 TrackingFailureReason.INSUFFICIENT_LIGHT -> "light" to "Poca luce: accendi la luce o spostati dove c'è più luminosità."
@@ -289,13 +354,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
         val mm = distanceMm()
         val count = anchors.size
-        if (key != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
-            lastStatusKey = key; lastDistanceMm = mm; lastCount = count
+        if ((key + lastHitKind) != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
+            lastStatusKey = key + lastHitKind; lastDistanceMm = mm; lastCount = count
             runOnUiThread {
                 status.text = text
                 status.setBackgroundColor(when (key) {
-                    "ok" -> Color.argb(190, 0, 110, 50)
-                    "nohit", "init" -> Color.argb(190, 150, 90, 0)
+                    "ok" -> if (lastHitKind == "plane") Color.argb(190, 150, 90, 0) else Color.argb(190, 0, 110, 50)
+                    "nohit", "init", "far", "near" -> Color.argb(190, 150, 90, 0)
                     else -> Color.argb(190, 160, 0, 0)
                 })
                 distanceText.text = when {
