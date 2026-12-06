@@ -58,3 +58,12 @@ npm install
 APP_URL=https://il-tuo-sito.vercel.app npx cap sync android
 npx cap open android   # poi Run
 ```
+
+## Cambiare l'icona dell'app
+
+L'icona (piantina bianca con puntino giallo su sfondo blu) è generata da `android-app/tools/icona.py`.
+Per cambiarla: modifica colori e forme nello script, poi da `android-app/` lancia
+`python3 tools/icona.py android/app/src/main/res` (serve Python con la libreria Pillow) e fai il commit.
+Il colore di sfondo è in `android/app/src/main/res/values/ic_launcher_background.xml`.
+Se preferisci un'immagine tua, sostituisci i file `ic_launcher*.png` nelle cartelle `mipmap-*`
+(l'immagine adattiva deve tenere il disegno nel 60% centrale). Poi rilancia il workflow "Android APK".
