@@ -35,7 +35,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
+      # Il computer di GitHub ha già l'Android SDK: basta accettare le licenze
+      - name: Accetta le licenze Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: actions/setup-node@v4
         with:
