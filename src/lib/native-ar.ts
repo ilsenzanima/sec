@@ -8,10 +8,10 @@
 
 type NativeArPlugin = {
   isSupported(): Promise<{ supported: boolean; status: string }>;
-  measure(): Promise<{
+  measure(options?: { minPoints?: number; maxPoints?: number }): Promise<{
     cancelled: boolean;
     distanceMm?: number; // distanza tra i due punti, in millimetri
-    points?: { x: number; y: number; z: number }[]; // metri (uso futuro)
+    points?: { x: number; y: number; z: number }[]; // metri; y = altezza, x e z = pianta
     source?: string;
     error?: string;
   }>;
@@ -54,13 +54,18 @@ export async function measureNative(): Promise<number | null> {
   return r.distanceMm;
 }
 
-/*
- * ESEMPIO d'uso nel tool "Mappatura stanza" sul pulsante "Misura":
- *
- *   if (await isNativeArAvailable()) {
- *     const mm = await measureNative();
- *     if (mm !== null) aggiungiMisura(mm);   // la piantina e il PDF restano nel sito
- *   } else {
- *     avviaMisuraWebXROppureManuale();       // ripiego attuale
- *   }
+/**
+ * Misura i punti di una stanza (angoli) con la schermata AR nativa.
+ * Restituisce i punti visti dall'alto in metri ({x, y} dove y è l'asse "z" del mondo AR,
+ * come fa anche la versione WebXR), oppure null se l'utente annulla.
  */
+export async function measurePoints(
+  minPoints = 3,
+  maxPoints = 50,
+): Promise<{ x: number; y: number }[] | null> {
+  const p = plugin();
+  if (!p) return null;
+  const r = await p.measure({ minPoints, maxPoints });
+  if (r.cancelled || !r.points || r.points.length < minPoints) return null;
+  return r.points.map((q) => ({ x: q.x, y: q.z }));
+}

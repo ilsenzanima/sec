@@ -33,6 +33,9 @@ class ArMeasurePlugin : Plugin() {
     @PluginMethod
     fun measure(call: PluginCall) {
         val intent = Intent(context, ArMeasureActivity::class.java)
+            // minPoints/maxPoints: 2 e 2 = una distanza; 3 e 50 = angoli di una stanza
+            .putExtra(ArMeasureActivity.EXTRA_MIN_POINTS, call.getInt("minPoints", 2) ?: 2)
+            .putExtra(ArMeasureActivity.EXTRA_MAX_POINTS, call.getInt("maxPoints", 2) ?: 2)
         startActivityForResult(call, intent, "onMeasureResult")
     }
 

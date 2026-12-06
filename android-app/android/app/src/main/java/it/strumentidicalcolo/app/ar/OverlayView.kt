@@ -21,9 +21,11 @@ class OverlayView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val pts = points
-        val a = pts.getOrNull(0)
-        val b = pts.getOrNull(1)
-        if (a != null && b != null) canvas.drawLine(a[0], a[1], b[0], b[1], line)
+        // linea che collega i punti nell'ordine in cui sono stati fissati
+        for (i in 1 until pts.size) {
+            val a = pts[i - 1]; val b = pts[i]
+            if (a != null && b != null) canvas.drawLine(a[0], a[1], b[0], b[1], line)
+        }
         for (p in pts) if (p != null) {
             canvas.drawCircle(p[0], p[1], 7 * d, pt)
             canvas.drawCircle(p[0], p[1], 7 * d, ptRing)
