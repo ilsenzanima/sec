@@ -2,20 +2,27 @@
 
 import { useState } from "react";
 import { distanza, fmtMetri, type Punto } from "@/lib/mappatura/geometria";
+import type { StatoLato } from "@/lib/mappatura/progetto";
 
 const num = (v: string) => parseFloat(v.replace(",", "."));
 
 // Correzioni a mano della piantina: scala da un lato noto, lunghezza di un singolo lato.
 // (Gli angoli si trascinano direttamente sul disegno.)
+// Ogni misura ha uno stato: "abbozzata" (a occhio) oppure "verificata" (misurata col metro).
 export default function CorreggiPiantina({
   punti,
+  stati,
   modificata,
   onChange,
+  onStato,
   onRipristina,
 }: {
   punti: Punto[];
+  stati: StatoLato[];
   modificata: boolean;
-  onChange: (p: Punto[]) => void;
+  // nuovi punti + lati da segnare come verificati; i lati che cambiano per effetto tornano abbozzati
+  onChange: (p: Punto[], verificati: number[], daInvalidare?: number[]) => void;
+  onStato: (lato: number, stato: StatoLato) => void;
   onRipristina: () => void;
 }) {
   const n = punti.length;
@@ -31,7 +38,7 @@ export default function CorreggiPiantina({
     const attuale = lato(latoScala);
     if (!(r > 0) || !(attuale > 0)) return;
     const f = r / attuale;
-    onChange(punti.map((q) => ({ x: q.x * f, y: q.y * f })));
+    onChange(punti.map((q) => ({ x: q.x * f, y: q.y * f })), [latoScala], punti.map((_, j) => j).filter((j) => j !== latoScala));
     setReale("");
   }
 
@@ -49,7 +56,8 @@ export default function CorreggiPiantina({
     const f = v / len;
     const nuovo = [...punti];
     nuovo[(i + 1) % n] = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
-    onChange(nuovo);
+    // il lato corretto è verificato; il lato successivo cambia lunghezza e torna abbozzato
+    onChange(nuovo, [i], [(i + 1) % n]);
   }
 
   return (
@@ -58,7 +66,7 @@ export default function CorreggiPiantina({
       <div className="stack" style={{ marginTop: ".75rem" }}>
         <p className="muted small">
           Le misure della fotocamera possono avere qualche errore. Qui puoi correggerle col metro: la piantina
-          resta proporzionata e area e perimetro si aggiornano. Gli angoli si possono anche trascinare sul disegno.
+          resta proporzionata e area e perimetro si aggiornano. Un lato corretto diventa <strong>verificato</strong> (verde); se è già giusto, spunta «Verificata». Gli angoli si possono anche trascinare sul disegno (i lati vicini tornano abbozzati).
         </p>
 
         <div className="riga-lato">
@@ -94,6 +102,14 @@ export default function CorreggiPiantina({
                 onBlur={() => bozze[i] !== undefined && applicaLato(i)}
                 onKeyDown={(e) => e.key === "Enter" && applicaLato(i)}
               />
+            </label>
+            <label className="spunta">
+              <input
+                type="checkbox"
+                checked={stati[i] === "verificata"}
+                onChange={(e) => onStato(i, e.target.checked ? "verificata" : "abbozzata")}
+              />
+              Verificata
             </label>
           </div>
         ))}

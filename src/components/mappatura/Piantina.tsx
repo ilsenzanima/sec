@@ -12,12 +12,15 @@ export default function Piantina({
   dubbi = [],
   aperture = [],
   nome,
+  stati,
 }: {
   punti: Punto[];
   onSposta?: (indice: number, nuovo: Punto) => void;
   dubbi?: number[];
   aperture?: Apertura[];
   nome?: string;
+  // stato di ogni lato: "verificata" = misurata col metro (verde), "abbozzata" = a occhio (tratteggiato)
+  stati?: ("abbozzata" | "verificata")[];
 }) {
   const L = 600;
   const A = 460;
@@ -81,6 +84,26 @@ export default function Piantina({
       {/* muri spessi, evidenziati */}
       <polygon points={poli} fill="none" stroke={MURO} strokeWidth={9} strokeLinejoin="miter" />
       <polygon points={poli} fill="none" stroke={SFONDO} strokeWidth={2} strokeLinejoin="miter" opacity={0.55} />
+      {/* stato dei lati: verde pieno = verificata, viola tratteggiato = abbozzata */}
+      {stati &&
+        p.punti.map((q, i) => {
+          const r = p.punti[(i + 1) % p.punti.length];
+          const ok = stati[i] === "verificata";
+          return (
+            <line
+              key={`stato${i}`}
+              x1={q.x}
+              y1={q.y}
+              x2={r.x}
+              y2={r.y}
+              stroke={ok ? "#5be3a0" : "#8f7df5"}
+              strokeWidth={ok ? 4 : 3}
+              strokeDasharray={ok ? undefined : "7 6"}
+              strokeLinecap="round"
+              style={{ pointerEvents: "none" }}
+            />
+          );
+        })}
       {/* porte (arco di apertura) e finestre (doppia linea): disegnate sul muro */}
       {aperture.map((a) => {
         const A = p.punti[a.lato];
@@ -149,10 +172,10 @@ export default function Piantina({
           textAnchor="middle"
           dominantBaseline="middle"
           fontSize={13}
-          fill="#9aa4c7"
+          fill={stati?.[i] === "verificata" ? "#5be3a0" : "#9aa4c7"}
           style={{ pointerEvents: "none" }}
         >
-          {fmtMetri(l.lunghezza)}
+          {fmtMetri(l.lunghezza)}{stati ? (stati[i] === "verificata" ? " ✓" : " ~") : ""}
         </text>
       ))}
       {/* etichetta stanza in maiuscolo sottile + area */}
