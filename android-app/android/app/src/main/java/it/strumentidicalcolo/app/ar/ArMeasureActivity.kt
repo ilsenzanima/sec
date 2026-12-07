@@ -9,6 +9,7 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -131,7 +132,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             row.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         undoBtn = btn("Annulla") { undoRequested = true }
-        fixBtn = btn("Fissa punto") { fixRequested = true }
+        fixBtn = btn("Fissa punto (o volume −)") { fixRequested = true }
         confirmBtn = btn("Fine") { confirm() }
         confirmBtn.isEnabled = false
         bottom.addView(row)
@@ -140,6 +141,20 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         bottom.addView(close)
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         return root
+    }
+
+    // Tasto volume GIÙ = "Fissa punto" (comodo: non si tocca lo schermo e il telefono non si muove)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0 && fixBtn.isEnabled) fixRequested = true
+            return true // evita che cambi il volume
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun confirm() {

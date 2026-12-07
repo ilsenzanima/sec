@@ -67,7 +67,7 @@ export default function CorreggiPiantina({
             <select value={latoScala} onChange={(e) => setLatoScala(Number(e.target.value))}>
               {punti.map((_, i) => (
                 <option key={i} value={i}>
-                  Lato {i + 1} (ora {fmtMetri(lato(i))})
+                  Lato {i + 1}: angolo {i + 1} → {((i + 1) % n) + 1} (ora {fmtMetri(lato(i))})
                 </option>
               ))}
             </select>
