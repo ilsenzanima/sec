@@ -164,10 +164,15 @@ export function costruisciPiantina(
 
 // Porte e finestre: stanno SU un lato senza spezzarlo.
 // lato i = dall'angolo i all'angolo i+1 (si conta da 0). posizione = metri dall'inizio del lato.
+// "passaggio" = foro nel muro senza serramento (varco)
+export type TipoApertura = "porta" | "finestra" | "passaggio";
+
+export const NOME_APERTURA: Record<TipoApertura, string> = { porta: "Porta", finestra: "Finestra", passaggio: "Foro passaggio" };
+
 export type Apertura = {
   id: number;
   lato: number;
-  tipo: "porta" | "finestra";
+  tipo: TipoApertura;
   posizione: number; // m dall'angolo di inizio del lato al bordo dell'apertura
   larghezza: number; // m
   altezza?: number; // m (facoltativa)
@@ -185,14 +190,15 @@ export function trattoApertura(a: Apertura, lunghezzaLato: number): [number, num
 export function sigle(aperture: Apertura[]): Record<number, string> {
   let p = 0;
   let f = 0;
+  let v = 0;
   const out: Record<number, string> = {};
   aperture.forEach((a) => {
-    out[a.id] = a.tipo === "porta" ? `P${++p}` : `F${++f}`;
+    out[a.id] = a.tipo === "porta" ? `P${++p}` : a.tipo === "finestra" ? `F${++f}` : `V${++v}`;
   });
   return out;
 }
 
 export function descriviApertura(a: Apertura, sigla: string): string {
   const m = (v: number) => `${v.toFixed(2).replace(".", ",")} m`;
-  return `${sigla} · ${a.tipo === "porta" ? "Porta" : "Finestra"} · lato ${a.lato + 1} · a ${m(a.posizione)} dall'angolo ${a.lato + 1} · larga ${m(a.larghezza)}${a.altezza ? ` · alta ${m(a.altezza)}` : ""}`;
+  return `${sigla} · ${NOME_APERTURA[a.tipo]} · lato ${a.lato + 1} · a ${m(a.posizione)} dall'angolo ${a.lato + 1} · larga ${m(a.larghezza)}${a.altezza ? ` · alta ${m(a.altezza)}` : ""}`;
 }

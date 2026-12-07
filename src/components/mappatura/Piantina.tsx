@@ -51,7 +51,8 @@ export default function Piantina({
     y: p.punti.reduce((s, q) => s + q.y, 0) / p.punti.length,
   };
 
-  const sig = sigle(aperture);
+  // le aperture "ereditate" dal muro in comune (id negativo) si vedono ma non si numerano né si trascinano
+  const sig = sigle(aperture.filter((a) => a.id >= 0));
   const svgRef = useRef<SVGSVGElement>(null);
   // Durante il trascinamento si usa lo stato di partenza come riferimento (così il calcolo non "scappa")
 
@@ -187,9 +188,11 @@ export default function Piantina({
         let nx = -uy, ny = ux;
         if ((centro.x - mx) * nx + (centro.y - my) * ny < 0) { nx = -nx; ny = -ny; }
         const porta = a.tipo === "porta";
+        const passaggio = a.tipo === "passaggio";
+        const colore = porta ? "#ffb454" : passaggio ? "#c78bff" : "#5ce1e6";
         return (
           <g key={a.id}>
-            {onApertura && (
+            {onApertura && a.id >= 0 && (
               // zona più larga per afferrare l'apertura col dito e trascinarla su un altro punto del muro
               <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="transparent" strokeWidth={26} strokeLinecap="round" style={{ cursor: "grab", touchAction: "none" }} onPointerDown={(e) => iniziaApertura(a, e)} />
             )}
@@ -202,6 +205,13 @@ export default function Piantina({
                 <line x1={x0} y1={y0} x2={x0 + nx * w} y2={y0 + ny * w} stroke="#ffb454" strokeWidth={3} strokeLinecap="round" />
                 <path d={`M ${x1} ${y1} A ${w} ${w} 0 0 ${nx * uy - ny * ux > 0 ? 0 : 1} ${x0 + nx * w} ${y0 + ny * w}`} fill="none" stroke="#ffb454" strokeWidth={1.5} strokeDasharray="4 3" />
               </>
+            ) : passaggio ? (
+              <>
+                {/* foro passaggio: muro interrotto, due stipiti e linea tratteggiata */}
+                <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#c78bff" strokeWidth={1.5} strokeDasharray="5 4" />
+                <line x1={x0 - nx * 6} y1={y0 - ny * 6} x2={x0 + nx * 6} y2={y0 + ny * 6} stroke="#c78bff" strokeWidth={2.5} />
+                <line x1={x1 - nx * 6} y1={y1 - ny * 6} x2={x1 + nx * 6} y2={y1 + ny * 6} stroke="#c78bff" strokeWidth={2.5} />
+              </>
             ) : (
               <>
                 <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5ce1e6" strokeWidth={9} />
@@ -209,7 +219,7 @@ export default function Piantina({
                 <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5ce1e6" strokeWidth={1.5} />
               </>
             )}
-            <text x={mx + nx * 18} y={my + ny * 18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill={porta ? "#ffb454" : "#5ce1e6"} letterSpacing={1}>
+            <text x={mx + nx * 18} y={my + ny * 18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill={colore} letterSpacing={1}>
               {sig[a.id]}
             </text>
             </g>

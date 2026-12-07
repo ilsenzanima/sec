@@ -2,7 +2,7 @@
 // lunghezza di un lato, porte e finestre. Ogni funzione restituisce un NUOVO progetto (serve ad annulla/ripeti).
 // Non cambia il formato dei dati: usa gli stessi campi di sempre (stanze, muri, aperture).
 
-import { distanza, type Apertura, type Punto } from "./geometria";
+import { distanza, type Apertura, type Punto, type TipoApertura } from "./geometria";
 import { aMondo, daMondo, proiettaSuSegmento } from "./aggancio";
 import {
   aggiungiStanza,
@@ -32,18 +32,61 @@ export const FORME: Forma[] = [
   { id: "trapezio", nome: "Trapezio", punti: [P(0.8, 0), P(3.2, 0), P(4, 3), P(0, 3)] },
 ];
 
-// Aggiunge una stanza con la forma scelta, con il centro nel punto "centro" (mondo, in metri)
-export function aggiungiForma(p: Progetto, forma: Forma, centro: Punto): Progetto {
+const segnoGiro = (w: Punto[]) => {
+  let a = 0;
+  w.forEach((p, i) => {
+    const q = w[(i + 1) % w.length];
+    a += p.x * q.y - q.x * p.y;
+  });
+  return a >= 0 ? 1 : -1;
+};
+
+const limiti = (w: Punto[]) => ({
+  x0: Math.min(...w.map((p) => p.x)),
+  x1: Math.max(...w.map((p) => p.x)),
+  y0: Math.min(...w.map((p) => p.y)),
+  y1: Math.max(...w.map((p) => p.y)),
+});
+
+// Aggiunge una stanza con la forma scelta.
+// - Con un muro scelto ("attaccaA"): la stanza nasce ACCANTO a quel muro, dall'altra parte, con il primo lato
+//   centrato sul muro: i due lati coincidono e diventano un muro condiviso (le porte sul muro si vedono da entrambe).
+// - Altrimenti: con il centro nel punto "centro" (mondo, metri); se lì c'è già una stanza va a destra di tutte.
+export function aggiungiForma(p: Progetto, forma: Forma, centro: Punto, attaccaA?: { stanza: string; lato: number }): Progetto {
   const nome = `${forma.nome} ${p.stanze.length + 1}`;
   const s = creaStanza(nome, forma.punti, "editor");
   const prog = aggiungiStanza(p, s);
   const nuova = prog.stanze[prog.stanze.length - 1];
-  const c = {
-    x: nuova.punti.reduce((t, q) => t + q.x, 0) / nuova.punti.length,
-    y: nuova.punti.reduce((t, q) => t + q.y, 0) / nuova.punti.length,
-  };
+  const imposta = (r: Partial<Stanza>): Progetto => ({ ...prog, stanze: prog.stanze.map((x) => (x.id === nuova.id ? { ...x, ...r } : x)) });
+
+  const base = attaccaA ? p.stanze.find((r) => r.id === attaccaA.stanza) : undefined;
+  if (base && base.punti[attaccaA!.lato]) {
+    const w = puntiMondo(base);
+    const n = w.length;
+    const a = w[attaccaA!.lato];
+    const b = w[(attaccaA!.lato + 1) % n];
+    const L = distanza(a, b);
+    if (L > 0.05) {
+      // le stanze vicine si percorrono in versi opposti sul muro in comune (l'interno resta a destra del cammino)
+      const [da, verso] = segnoGiro(w) > 0 ? [b, a] : [a, b];
+      const u = { x: (verso.x - da.x) / L, y: (verso.y - da.y) / L };
+      const larghezzaPrimo = distanza(forma.punti[0], forma.punti[1]);
+      const sfasa = (L - larghezzaPrimo) / 2;
+      const origine = { x: da.x + u.x * sfasa, y: da.y + u.y * sfasa };
+      return normalizzaMuri(imposta({ origine, rotazione: Math.atan2(u.y, u.x) }));
+    }
+  }
+
+  const loc = nuova.punti;
+  const c = { x: loc.reduce((t, q) => t + q.x, 0) / loc.length, y: loc.reduce((t, q) => t + q.y, 0) / loc.length };
   const origine = { x: Math.round((centro.x - c.x) * 20) / 20, y: Math.round((centro.y - c.y) * 20) / 20 };
-  return { ...prog, stanze: prog.stanze.map((r) => (r.id === nuova.id ? { ...r, origine } : r)) };
+  // se si sovrappone a una stanza esistente, resta dove aggiungiStanza l'aveva messa (a destra di tutte)
+  const m = limiti(loc.map((q) => aMondo({ origine, rotazione: nuova.rotazione }, q)));
+  const sopra = p.stanze.some((r) => {
+    const l = limiti(puntiMondo(r));
+    return m.x0 < l.x1 + 0.05 && m.x1 > l.x0 - 0.05 && m.y0 < l.y1 + 0.05 && m.y1 > l.y0 - 0.05;
+  });
+  return sopra ? prog : imposta({ origine });
 }
 
 // ---- Stanza: duplica ed elimina ----
@@ -144,16 +187,15 @@ export function impostaLunghezzaLato(p: Progetto, stanzaId: string, lato: number
 
 // ---- Porte e finestre ----
 
-export const LARGHEZZA_PORTA = 0.9;
-export const LARGHEZZA_FINESTRA = 1.2;
+export const LARGHEZZA_APERTURA: Record<TipoApertura, number> = { porta: 0.9, finestra: 1.2, passaggio: 1 };
 
 // Mette una porta/finestra sul lato, con il centro a "t" metri dall'inizio del lato
-export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, tipo: "porta" | "finestra", t: number): Progetto {
+export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, tipo: TipoApertura, t: number): Progetto {
   const s = p.stanze.find((x) => x.id === stanzaId);
   if (!s || !s.punti[lato]) return p;
   const lun = distanza(s.punti[lato], s.punti[(lato + 1) % s.punti.length]);
   if (!(lun > 0.1)) return p;
-  const larghezza = Math.min(tipo === "porta" ? LARGHEZZA_PORTA : LARGHEZZA_FINESTRA, lun);
+  const larghezza = Math.min(LARGHEZZA_APERTURA[tipo], lun);
   const posizione = Math.min(Math.max(t - larghezza / 2, 0), lun - larghezza);
   const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
   const nuova: Apertura = { id, lato, tipo, posizione, larghezza };
@@ -190,6 +232,33 @@ export function latoVicinoMondo(s: Stanza, w: Punto): { lato: number; t: number;
     if (r.distanza < migliore.distanza) migliore = { lato: i, t: r.t, distanza: r.distanza };
   });
   return migliore;
+}
+
+// Le aperture degli ALTRI muri condivisi con questa stanza, riportate sui lati di questa stanza (id negativo = solo da vedere).
+// Così una porta messa su un muro in comune si vede anche dalla stanza accanto.
+export function apertureDaVicini(p: Progetto, stanzaId: string): Apertura[] {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s) return [];
+  const mia = puntiMondo(s);
+  const out: Apertura[] = [];
+  let k = 0;
+  s.muri.forEach((idMuro, i) => {
+    for (const r of p.stanze) {
+      if (r.id === s.id) continue;
+      const rw = puntiMondo(r);
+      r.muri.forEach((m, j) => {
+        if (m !== idMuro) return;
+        const a0 = mia[i];
+        const stessoVerso = distanza(a0, rw[j]) <= distanza(a0, rw[(j + 1) % rw.length]);
+        const lun = distanza(r.punti[j], r.punti[(j + 1) % r.punti.length]);
+        for (const a of r.aperture) {
+          if (a.lato !== j) continue;
+          out.push({ ...a, id: -(++k), lato: i, posizione: stessoVerso ? a.posizione : Math.max(lun - a.posizione - a.larghezza, 0) });
+        }
+      });
+    }
+  });
+  return out;
 }
 
 // ---- Geometria per toccare il disegno ----

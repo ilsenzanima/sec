@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { descriviApertura, distanza, fmtMetri, sigle, type Apertura, type Punto } from "@/lib/mappatura/geometria";
+import { descriviApertura, distanza, fmtMetri, sigle, type Apertura, type Punto, type TipoApertura } from "@/lib/mappatura/geometria";
 
 const num = (v: string) => parseFloat(v.replace(",", "."));
 
@@ -20,7 +20,7 @@ export default function ApertureEditor({
   const lato = (i: number) => distanza(punti[i], punti[(i + 1) % n]);
 
   const [sceltoLato, setSceltoLato] = useState(0);
-  const [tipo, setTipo] = useState<"porta" | "finestra">("porta");
+  const [tipo, setTipo] = useState<TipoApertura>("porta");
   const [pos, setPos] = useState("");
   const [larg, setLarg] = useState("");
   const [alt, setAlt] = useState("");
@@ -49,15 +49,16 @@ export default function ApertureEditor({
       <summary>Porte e finestre{aperture.length ? ` (${aperture.length})` : ""}</summary>
       <div className="stack" style={{ marginTop: ".75rem" }}>
         <p className="muted small">
-          Segna porte e finestre su un lato senza spezzarlo. La posizione è la distanza, in metri, dall&apos;angolo di
+          Segna porte, finestre e fori di passaggio su un lato senza spezzarlo. La posizione è la distanza, in metri, dall&apos;angolo di
           inizio del lato (i numeri sono scritti vicino agli angoli nel disegno) fino al bordo della porta o finestra.
         </p>
         <div className="riga-lato">
           <label>
             Tipo
-            <select value={tipo} onChange={(e) => setTipo(e.target.value as "porta" | "finestra")}>
+            <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoApertura)}>
               <option value="porta">Porta</option>
               <option value="finestra">Finestra</option>
+              <option value="passaggio">Foro passaggio (senza porta)</option>
             </select>
           </label>
           <label>
@@ -89,7 +90,7 @@ export default function ApertureEditor({
           <p className="error">L&apos;apertura deve stare dentro il lato (lungo {fmtMetri(lungh)}): controlla distanza e larghezza.</p>
         )}
         <button type="button" onClick={aggiungi} disabled={!valida}>
-          Aggiungi {tipo === "porta" ? "la porta" : "la finestra"}
+          Aggiungi {tipo === "porta" ? "la porta" : tipo === "finestra" ? "la finestra" : "il foro passaggio"}
         </button>
 
         {aperture.map((a) => (

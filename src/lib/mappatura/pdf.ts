@@ -54,6 +54,7 @@ export async function esportaPdf(
     const x0 = X0 + A.x + (B.x - A.x) * t0, y0 = Y0 + A.y + (B.y - A.y) * t0;
     const x1 = X0 + A.x + (B.x - A.x) * t1, y1 = Y0 + A.y + (B.y - A.y) * t1;
     if (a.tipo === "porta") doc.setDrawColor(245, 158, 11);
+    else if (a.tipo === "passaggio") doc.setDrawColor(167, 100, 245);
     else doc.setDrawColor(6, 182, 212);
     doc.setLineWidth(1.8);
     doc.line(x0, y0, x1, y1);

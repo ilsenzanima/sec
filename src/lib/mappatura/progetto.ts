@@ -428,7 +428,7 @@ function leggiStanza(v: unknown): StanzaLetta | null {
       Number.isInteger(a.lato) &&
       a.lato >= 0 &&
       a.lato < n &&
-      (a.tipo === "porta" || a.tipo === "finestra") &&
+      (a.tipo === "porta" || a.tipo === "finestra" || a.tipo === "passaggio") &&
       num(a.posizione) &&
       num(a.larghezza),
   );

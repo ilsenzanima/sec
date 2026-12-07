@@ -36,6 +36,7 @@ import {
   type StatoLato,
   type Stanza,
 } from "@/lib/mappatura/progetto";
+import { apertureDaVicini } from "@/lib/mappatura/editor";
 import { esportaPdf } from "@/lib/mappatura/pdf";
 import { aMondo } from "@/lib/mappatura/aggancio";
 import { isNativeArAvailable } from "@/lib/native-ar";
@@ -324,7 +325,7 @@ function EditorStanza({
       <Piantina
         punti={s.punti}
         dubbi={s.dubbi}
-        aperture={s.aperture}
+        aperture={[...s.aperture, ...apertureDaVicini(prog, s.id)]}
         nome={s.nome}
         stati={s.stati}
         spessori={spessori}
