@@ -6,7 +6,7 @@ import MisuraAR from "./MisuraAR";
 import Piantina from "./Piantina";
 import CorreggiPiantina from "./CorreggiPiantina";
 import ApertureEditor from "./ApertureEditor";
-import PiantaInsieme from "./PiantaInsieme";
+import EditorPianta from "./EditorPianta";
 import {
   area,
   fmtMetri,
@@ -432,6 +432,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
+  const [editor, setEditor] = useState(true); // editor a schermo intero della pianta (si apre per primo)
   // Marca di tempo dell'ultimo salvataggio noto sul server (serve a riconoscere modifiche da un altro dispositivo)
   const versioneServer = useRef<string>("");
   const modificato = useRef(false); // ci sono modifiche non ancora salvate
@@ -631,6 +632,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     applica((p) => aggiungiStanza(p, s));
     setNuova(false);
     setMsg(null);
+    setEditor(true);
   }
 
   function elimina() {
@@ -681,7 +683,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     setMsg(`Importate ${nuove.length} stanze.`);
   }
 
-  const mostraCattura = nuova || (caricato && prog.stanze.length === 0);
+  const mostraCattura = nuova || (caricato && prog.stanze.length === 0 && !editor);
 
   return (
     <>
@@ -689,6 +691,23 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
         <Link href="/mappatura-stanza">← Tutti i progetti</Link>
       </p>
       {errCarica && <p className="error">{errCarica}</p>}
+      {caricato && editor && (
+        <EditorPianta
+          prog={prog}
+          onApplica={applica}
+          onInizio={rompiGruppo}
+          onSeleziona={scegliStanza}
+          annulla={annulla}
+          ripeti={ripeti}
+          puoAnnullare={conteggi.u > 0}
+          puoRipetere={conteggi.r > 0}
+          stato={statoSalv}
+          unita={unita}
+          onUnita={scegliUnita}
+          onDettagli={() => setEditor(false)}
+          onRileva={() => { setEditor(false); setNuova(true); }}
+        />
+      )}
       {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}
       {caricato && (
         <>
@@ -736,6 +755,9 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       )}
 
       <div className="riga-lato" style={{ marginBottom: "1rem" }}>
+        <button type="button" className="piccolo" onClick={() => setEditor(true)}>
+          ✏️ Apri editor pianta
+        </button>
         <button type="button" className="secondary piccolo" onClick={annulla} disabled={conteggi.u === 0} title="Annulla (Ctrl+Z)">
           ↶ Annulla
         </button>
@@ -759,7 +781,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           key={prog.stanze.length}
           nomeIniziale=""
           onForma={nuovaForma}
-          onAnnulla={prog.stanze.length > 0 ? () => setNuova(false) : undefined}
+          onAnnulla={prog.stanze.length > 0 ? () => { setNuova(false); setEditor(true); } : undefined}
         />
       ) : (
         corrente && (
@@ -780,10 +802,6 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
             </div>
           </>
         )
-      )}
-
-      {prog.stanze.length >= 2 && (
-        <PiantaInsieme prog={prog} onApplica={applica} onInizio={rompiGruppo} onSeleziona={scegliStanza} />
       )}
 
       {prog.stanze.length > 0 && (

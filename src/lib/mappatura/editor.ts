@@ -1,0 +1,211 @@
+// Operazioni dell'editor a schermo intero (logica pura, nessun React): forme di partenza, duplica, elimina angolo,
+// lunghezza di un lato, porte e finestre. Ogni funzione restituisce un NUOVO progetto (serve ad annulla/ripeti).
+// Non cambia il formato dei dati: usa gli stessi campi di sempre (stanze, muri, aperture).
+
+import { distanza, type Apertura, type Punto } from "./geometria";
+import { aMondo, daMondo, proiettaSuSegmento } from "./aggancio";
+import {
+  aggiungiStanza,
+  cambiaPuntiProg,
+  creaStanza,
+  normalizzaMuri,
+  nuovoId,
+  puntiMondo,
+  spessoreDi,
+  type Progetto,
+  type Stanza,
+} from "./progetto";
+
+// ---- Forme di partenza (metri; il primo lato è orizzontale) ----
+
+export type Forma = { id: string; nome: string; punti: Punto[] };
+
+const P = (x: number, y: number): Punto => ({ x, y });
+
+export const FORME: Forma[] = [
+  { id: "rettangolo", nome: "Rettangolo", punti: [P(0, 0), P(4, 0), P(4, 3), P(0, 3)] },
+  { id: "quadrato", nome: "Quadrato", punti: [P(0, 0), P(3, 0), P(3, 3), P(0, 3)] },
+  { id: "corridoio", nome: "Corridoio", punti: [P(0, 0), P(4, 0), P(4, 1.2), P(0, 1.2)] },
+  { id: "elle", nome: "A L", punti: [P(0, 0), P(4, 0), P(4, 1.8), P(2, 1.8), P(2, 4), P(0, 4)] },
+  { id: "u", nome: "A U", punti: [P(0, 0), P(1.5, 0), P(1.5, 2.5), P(3, 2.5), P(3, 0), P(4.5, 0), P(4.5, 4), P(0, 4)] },
+  { id: "t", nome: "A T", punti: [P(0, 0), P(5, 0), P(5, 1.5), P(3.25, 1.5), P(3.25, 4), P(1.75, 4), P(1.75, 1.5), P(0, 1.5)] },
+  { id: "trapezio", nome: "Trapezio", punti: [P(0.8, 0), P(3.2, 0), P(4, 3), P(0, 3)] },
+];
+
+// Aggiunge una stanza con la forma scelta, con il centro nel punto "centro" (mondo, in metri)
+export function aggiungiForma(p: Progetto, forma: Forma, centro: Punto): Progetto {
+  const nome = `${forma.nome} ${p.stanze.length + 1}`;
+  const s = creaStanza(nome, forma.punti, "editor");
+  const prog = aggiungiStanza(p, s);
+  const nuova = prog.stanze[prog.stanze.length - 1];
+  const c = {
+    x: nuova.punti.reduce((t, q) => t + q.x, 0) / nuova.punti.length,
+    y: nuova.punti.reduce((t, q) => t + q.y, 0) / nuova.punti.length,
+  };
+  const origine = { x: Math.round((centro.x - c.x) * 20) / 20, y: Math.round((centro.y - c.y) * 20) / 20 };
+  return { ...prog, stanze: prog.stanze.map((r) => (r.id === nuova.id ? { ...r, origine } : r)) };
+}
+
+// ---- Stanza: duplica ed elimina ----
+
+export function duplicaStanza(p: Progetto, stanzaId: string): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s) return p;
+  const muri = s.muri.map(() => nuovoId());
+  const copia: Stanza = {
+    ...s,
+    id: nuovoId(),
+    nome: `${s.nome.trim() || "Stanza"} (copia)`,
+    punti: s.punti.map((q) => ({ ...q })),
+    originali: s.originali.map((q) => ({ ...q })),
+    stati: [...s.stati],
+    aperture: s.aperture.map((a) => ({ ...a })),
+    dubbi: [...s.dubbi],
+    origine: { x: s.origine.x + 0.5, y: s.origine.y + 0.5 },
+    muri,
+  };
+  return {
+    ...p,
+    stanze: [...p.stanze, copia],
+    muri: [...p.muri, ...muri.map((id, i) => ({ id, spessore: spessoreDi(p, s.muri[i]) }))],
+    corrente: copia.id,
+  };
+}
+
+export function eliminaStanza(p: Progetto, stanzaId: string): Progetto {
+  const stanze = p.stanze.filter((x) => x.id !== stanzaId);
+  if (stanze.length === p.stanze.length) return p;
+  return normalizzaMuri({ ...p, stanze, corrente: p.corrente === stanzaId ? (stanze[0]?.id ?? null) : p.corrente });
+}
+
+// ---- Angolo: elimina (i due lati vicini diventano un lato solo) ----
+
+export function eliminaAngolo(p: Progetto, stanzaId: string, i: number): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s || s.punti.length <= 3 || !s.punti[i]) return p;
+  const n = s.punti.length;
+  const prima = (i - 1 + n) % n; // lato che finisce nell'angolo; il lato i parte da lì
+  const np = (k: number) => (k < i ? k : k - 1); // nuovo indice di un vecchio angolo/lato
+  const lungPrima = distanza(s.punti[prima], s.punti[i]);
+  const lungDopo = distanza(s.punti[i], s.punti[(i + 1) % n]);
+
+  const punti = s.punti.filter((_, j) => j !== i).map((q) => ({ ...q }));
+  const m = punti.length;
+  const stati = new Array(m);
+  const muri = new Array<string>(m);
+  for (let k = 0; k < n; k++) {
+    if (k === i) continue;
+    stati[np(k)] = k === prima ? "abbozzata" : s.stati[k];
+    muri[np(k)] = s.muri[k];
+  }
+  const fusione = np(prima);
+  const lungNuova = distanza(punti[fusione], punti[(fusione + 1) % m]);
+  const fattore = lungPrima + lungDopo > 0 ? lungNuova / (lungPrima + lungDopo) : 1;
+
+  const aperture: Apertura[] = s.aperture.map((a) => {
+    let lato = np(a.lato);
+    let posizione = a.posizione;
+    if (a.lato === i) {
+      lato = fusione;
+      posizione = a.posizione + lungPrima;
+    }
+    if (lato === fusione) posizione *= fattore;
+    const lun = distanza(punti[lato], punti[(lato + 1) % m]);
+    const larghezza = Math.min(a.larghezza, lun);
+    return { ...a, lato, posizione: Math.min(Math.max(posizione, 0), Math.max(lun - larghezza, 0)), larghezza };
+  });
+
+  const nuova: Stanza = {
+    ...s,
+    punti,
+    originali: punti.map((q) => ({ ...q })),
+    stati,
+    muri,
+    aperture,
+    dubbi: s.dubbi.filter((d) => d !== i).map(np),
+  };
+  return normalizzaMuri({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? nuova : r)) });
+}
+
+// ---- Lato: lunghezza scritta a mano (si sposta l'angolo finale, i muri condivisi lo seguono) ----
+
+export function impostaLunghezzaLato(p: Progetto, stanzaId: string, lato: number, lunghezza: number): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s || !s.punti[lato] || !(lunghezza > 0.01) || lunghezza > 100) return p;
+  const n = s.punti.length;
+  const a = s.punti[lato];
+  const b = s.punti[(lato + 1) % n];
+  const l0 = distanza(a, b);
+  if (Math.abs(l0 - lunghezza) < 1e-6) return p;
+  const u = l0 > 0 ? { x: (b.x - a.x) / l0, y: (b.y - a.y) / l0 } : { x: 1, y: 0 };
+  const punti = s.punti.map((q, j) => (j === (lato + 1) % n ? { x: a.x + u.x * lunghezza, y: a.y + u.y * lunghezza } : q));
+  return cambiaPuntiProg(p, stanzaId, punti, [lato], [(lato + 1) % n]);
+}
+
+// ---- Porte e finestre ----
+
+export const LARGHEZZA_PORTA = 0.9;
+export const LARGHEZZA_FINESTRA = 1.2;
+
+// Mette una porta/finestra sul lato, con il centro a "t" metri dall'inizio del lato
+export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, tipo: "porta" | "finestra", t: number): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s || !s.punti[lato]) return p;
+  const lun = distanza(s.punti[lato], s.punti[(lato + 1) % s.punti.length]);
+  if (!(lun > 0.1)) return p;
+  const larghezza = Math.min(tipo === "porta" ? LARGHEZZA_PORTA : LARGHEZZA_FINESTRA, lun);
+  const posizione = Math.min(Math.max(t - larghezza / 2, 0), lun - larghezza);
+  const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+  const nuova: Apertura = { id, lato, tipo, posizione, larghezza };
+  return { ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? { ...r, aperture: [...r.aperture, nuova] } : r)) };
+}
+
+export function eliminaApertura(p: Progetto, stanzaId: string, id: number): Progetto {
+  return { ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? { ...r, aperture: r.aperture.filter((a) => a.id !== id) } : r)) };
+}
+
+export function modificaApertura(p: Progetto, stanzaId: string, id: number, cambia: (a: Apertura, lunghezzaLato: number) => Apertura): Progetto {
+  return {
+    ...p,
+    stanze: p.stanze.map((r) => {
+      if (r.id !== stanzaId) return r;
+      return {
+        ...r,
+        aperture: r.aperture.map((a) => {
+          if (a.id !== id) return a;
+          const lun = distanza(r.punti[a.lato], r.punti[(a.lato + 1) % r.punti.length]);
+          return cambia(a, lun);
+        }),
+      };
+    }),
+  };
+}
+
+// Lato più vicino a un punto del mondo (per mettere una porta toccando un muro): indice del lato e metri dall'inizio
+export function latoVicinoMondo(s: Stanza, w: Punto): { lato: number; t: number; distanza: number } {
+  const loc = daMondo(s, w);
+  let migliore = { lato: 0, t: 0, distanza: Infinity };
+  s.punti.forEach((a, i) => {
+    const r = proiettaSuSegmento(loc, a, s.punti[(i + 1) % s.punti.length]);
+    if (r.distanza < migliore.distanza) migliore = { lato: i, t: r.t, distanza: r.distanza };
+  });
+  return migliore;
+}
+
+// ---- Geometria per toccare il disegno ----
+
+export function dentroPoligono(pt: Punto, poly: Punto[]): boolean {
+  let dentro = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) dentro = !dentro;
+  }
+  return dentro;
+}
+
+export function distanzaDaSegmento(pt: Punto, a: Punto, b: Punto): number {
+  return proiettaSuSegmento(pt, a, b).distanza;
+}
+
+export { puntiMondo, aMondo };
