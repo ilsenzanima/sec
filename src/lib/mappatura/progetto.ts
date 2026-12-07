@@ -2,6 +2,7 @@
 // Logica pura (nessun React, nessun browser) e salvabile in JSON. Misure in METRI.
 
 import { area, distanza, perimetro, type Apertura, type Punto } from "./geometria";
+import { aMondo, daMondo, latoPiuVicino, RAGGIO_AGGANCIO, TOLLERANZA_COINCIDENZA } from "./aggancio";
 
 export type StatoLato = "abbozzata" | "verificata";
 
@@ -14,11 +15,25 @@ export type Stanza = {
   aperture: Apertura[];
   dubbi: number[]; // angoli presi con tracciamento ridotto (solo AR)
   metodo: string; // "realtà aumentata" | "inserimento manuale"
+  // Posizione nella pianta d'insieme (versione 2): mondo = origine + ruota(punti, rotazione)
+  origine: Punto;
+  rotazione: number; // radianti
+  // Un muro per ogni lato (stesso indice di "stati"). Due lati con lo stesso id sono lo STESSO muro condiviso.
+  muri: string[];
 };
 
+// Un muro con il suo spessore (metri). I muri stanno nel progetto, i lati delle stanze li richiamano per id.
+export type Muro = { id: string; spessore: number };
+
+export const VERSIONE_PROGETTO = 2;
+export const SPESSORE_MURO = 0.1; // m, predefinito (tramezzo)
+
 export type Progetto = {
-  versione: 1;
+  // 1 = fino alla fase 1 (solo stanze, senza posizione); 2 = con pianta d'insieme e muri condivisi.
+  // La lettura accetta entrambe e converte in 2 (la conversione sta nel JSON, non nel database).
+  versione: 2;
   stanze: Stanza[];
+  muri: Muro[];
   corrente: string | null; // id della stanza aperta
 };
 
@@ -29,7 +44,7 @@ export function nuovoId(): string {
 }
 
 export function progettoVuoto(): Progetto {
-  return { versione: 1, stanze: [], corrente: null };
+  return { versione: 2, stanze: [], muri: [], corrente: null };
 }
 
 // Crea una stanza dalla forma rilevata: all'inizio tutte le misure sono "abbozzate"
@@ -44,6 +59,41 @@ export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: 
     aperture: [],
     dubbi,
     metodo,
+    // posa e muri veri li assegna aggiungiStanza()
+    origine: { x: 0, y: 0 },
+    rotazione: rotazioneIniziale(copia),
+    muri: [],
+  };
+}
+
+// Ruota la stanza in modo che il primo lato sia orizzontale (come nel disegno della singola stanza)
+export function rotazioneIniziale(punti: Punto[]): number {
+  return punti.length > 1 ? -Math.atan2(punti[1].y - punti[0].y, punti[1].x - punti[0].x) : 0;
+}
+
+export function puntiMondo(s: Stanza): Punto[] {
+  return s.punti.map((p) => aMondo(s, p));
+}
+
+// Posiziona una stanza a destra di quelle già presenti (1 m di distanza), allineata in alto
+function origineAccanto(esistenti: Stanza[], punti: Punto[], rotazione: number): Punto {
+  const prova = punti.map((p) => aMondo({ origine: { x: 0, y: 0 }, rotazione }, p));
+  const minX = Math.min(...prova.map((p) => p.x));
+  const minY = Math.min(...prova.map((p) => p.y));
+  if (esistenti.length === 0) return { x: -minX, y: -minY };
+  const mondo = esistenti.flatMap(puntiMondo);
+  return { x: Math.max(...mondo.map((p) => p.x)) + 1 - minX, y: Math.min(...mondo.map((p) => p.y)) - minY };
+}
+
+// Aggiunge una stanza appena creata al progetto: la mette accanto alle altre e le dà un muro per lato
+export function aggiungiStanza(p: Progetto, s: Stanza): Progetto {
+  const muri = s.punti.map(() => nuovoId());
+  const nuova: Stanza = { ...s, origine: origineAccanto(p.stanze, s.punti, s.rotazione), muri };
+  return {
+    ...p,
+    stanze: [...p.stanze, nuova],
+    muri: [...p.muri, ...muri.map((id) => ({ id, spessore: SPESSORE_MURO }))],
+    corrente: nuova.id,
   };
 }
 
@@ -57,32 +107,282 @@ export function invalidaLatiDiPunto(stati: StatoLato[], indicePunto: number): St
   return out;
 }
 
-// Divide il lato i a metà con un nuovo angolo (utile per le pareti curve: si approssimano a segmenti).
-// Le aperture seguono il lato in cui cadono; gli stati dei due mezzi lati tornano "abbozzati".
-export function dividiLato(s: Stanza, i: number): Stanza {
+// Divide il lato i con un nuovo angolo, a "d" metri dall'inizio (di default a metà): utile per le pareti curve
+// (si approssimano a segmenti) e per i muri condivisi solo in parte.
+// Le aperture seguono il lato in cui cadono; gli stati dei due lati tornano "abbozzati".
+// Il primo lato resta lo stesso muro, il secondo ne riceve uno nuovo (stesso spessore: vedi dividiLatoProg).
+export function dividiLato(s: Stanza, i: number, d?: number): Stanza {
   const n = s.punti.length;
   const a = s.punti[i];
   const b = s.punti[(i + 1) % n];
-  const meta = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const mezzo = distanza(a, b) / 2;
+  const lung = distanza(a, b);
+  const mezzo = d === undefined ? lung / 2 : d;
+  const f = lung > 0 ? mezzo / lung : 0.5;
+  const meta = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
 
   const punti = [...s.punti.slice(0, i + 1), meta, ...s.punti.slice(i + 1)];
   const stati: StatoLato[] = [...s.stati.slice(0, i), "abbozzata", "abbozzata", ...s.stati.slice(i + 1)];
-  const dubbi = s.dubbi.map((d) => (d > i ? d + 1 : d));
+  const muri = [...s.muri.slice(0, i + 1), nuovoId(), ...s.muri.slice(i + 1)];
+  const dubbi = s.dubbi.map((x) => (x > i ? x + 1 : x));
 
   const aperture = s.aperture.map((ap) => {
     if (ap.lato > i) return { ...ap, lato: ap.lato + 1 };
     if (ap.lato < i) return ap;
     const centro = ap.posizione + ap.larghezza / 2;
     if (centro < mezzo) {
-      // resta sul primo mezzo lato, ridotta se sporge oltre la metà
+      // resta sul primo tratto, ridotta se sporge oltre il punto di divisione
       return { ...ap, larghezza: Math.max(0.05, Math.min(ap.larghezza, mezzo - ap.posizione)) };
     }
     const pos = Math.max(0, ap.posizione - mezzo);
-    return { ...ap, lato: i + 1, posizione: pos, larghezza: Math.min(ap.larghezza, mezzo - pos) };
+    return { ...ap, lato: i + 1, posizione: pos, larghezza: Math.min(ap.larghezza, Math.max(0.05, lung - mezzo - pos)) };
   });
 
-  return { ...s, punti, stati, aperture, dubbi, originali: punti.map((p) => ({ ...p })) };
+  return { ...s, punti, stati, aperture, dubbi, muri, originali: punti.map((p) => ({ ...p })) };
+}
+
+// ---- Muri e spessori ----
+
+export function spessoreDi(p: Progetto, idMuro: string): number {
+  return p.muri.find((m) => m.id === idMuro)?.spessore ?? SPESSORE_MURO;
+}
+
+// Cambia lo spessore di un muro (se è condiviso cambia per entrambe le stanze)
+export function impostaSpessore(p: Progetto, idMuro: string, spessore: number): Progetto {
+  if (!(spessore > 0) || spessore > 1) return p;
+  const esiste = p.muri.some((m) => m.id === idMuro);
+  return { ...p, muri: esiste ? p.muri.map((m) => (m.id === idMuro ? { ...m, spessore } : m)) : [...p.muri, { id: idMuro, spessore }] };
+}
+
+// La stanza con cui il lato i della stanza è condiviso (null se il muro è solo suo)
+export function stanzaCondivisa(p: Progetto, stanzaId: string, lato: number): Stanza | null {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  const id = s?.muri[lato];
+  if (!s || !id) return null;
+  return p.stanze.find((x) => x.id !== stanzaId && x.muri.includes(id)) ?? null;
+}
+
+// ---- Modifiche alla forma (tutte restituiscono un nuovo progetto, senza toccare il vecchio: servono ad annulla/ripeti) ----
+
+// Le aperture restano sul loro lato e lo seguono: stessa posizione in proporzione, larghezza in metri (ridotta se il lato si accorcia)
+export function adattaAperture(vecchi: Punto[], nuovi: Punto[], aperture: Apertura[]): Apertura[] {
+  const n = vecchi.length;
+  return aperture.map((ap) => {
+    const vecchia = distanza(vecchi[ap.lato], vecchi[(ap.lato + 1) % n]);
+    const nuova = distanza(nuovi[ap.lato], nuovi[(ap.lato + 1) % n]);
+    if (!(vecchia > 0) || !(nuova > 0) || Math.abs(nuova - vecchia) < 1e-9) return ap;
+    const larghezza = Math.min(ap.larghezza, nuova);
+    const centro = ((ap.posizione + ap.larghezza / 2) / vecchia) * nuova;
+    return { ...ap, larghezza, posizione: Math.min(Math.max(centro - larghezza / 2, 0), nuova - larghezza) };
+  });
+}
+
+// Sposta un angolo della stanza (coordinate della stanza). I due lati toccati tornano "abbozzati".
+function conPunto(s: Stanza, i: number, nuovo: Punto): Stanza {
+  const punti = s.punti.map((q, j) => (j === i ? { x: nuovo.x, y: nuovo.y } : q));
+  return {
+    ...s,
+    punti,
+    stati: invalidaLatiDiPunto(s.stati, i),
+    dubbi: s.dubbi.filter((d) => d !== i),
+    aperture: adattaAperture(s.punti, punti, s.aperture),
+  };
+}
+
+// Sposta un angolo e, con lui, gli angoli delle altre stanze che erano nello stesso punto:
+// i muri condivisi restano attaccati e le aperture seguono i lati.
+export function spostaPuntoProg(p: Progetto, stanzaId: string, i: number, nuovo: Punto): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s || !s.punti[i]) return p;
+  const vecchioW = aMondo(s, s.punti[i]);
+  const nuovoW = aMondo(s, nuovo);
+  return {
+    ...p,
+    stanze: p.stanze.map((r) => {
+      if (r.id === stanzaId) return conPunto(r, i, nuovo);
+      let out = r;
+      r.punti.forEach((q, j) => {
+        if (distanza(aMondo(r, q), vecchioW) <= TOLLERANZA_COINCIDENZA) out = conPunto(out, j, daMondo(r, nuovoW));
+      });
+      return out;
+    }),
+  };
+}
+
+// Applica una serie di nuovi punti (correzioni dal pannello misure) con le stesse regole di spostaPuntoProg,
+// poi imposta gli stati dei lati come richiesto e ricontrolla i muri condivisi.
+export function cambiaPuntiProg(p: Progetto, stanzaId: string, punti: Punto[], verificati: number[], daInvalidare: number[] = []): Progetto {
+  const s0 = p.stanze.find((x) => x.id === stanzaId);
+  if (!s0 || punti.length !== s0.punti.length) return p;
+  let q = p;
+  punti.forEach((pt, j) => {
+    if (pt.x !== s0.punti[j].x || pt.y !== s0.punti[j].y) q = spostaPuntoProg(q, stanzaId, j, pt);
+  });
+  const stati = s0.stati.map((x, i) => (verificati.includes(i) ? "verificata" : daInvalidare.includes(i) ? "abbozzata" : x)) as StatoLato[];
+  return normalizzaMuri({ ...q, stanze: q.stanze.map((r) => (r.id === stanzaId ? { ...r, stati } : r)) });
+}
+
+// Divide un lato (e aggiunge il muro nuovo con lo stesso spessore)
+export function dividiLatoProg(p: Progetto, stanzaId: string, i: number, d?: number): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s || !s.punti[i]) return p;
+  const nuova = dividiLato(s, i, d);
+  return {
+    ...p,
+    stanze: p.stanze.map((r) => (r.id === stanzaId ? nuova : r)),
+    muri: [...p.muri, { id: nuova.muri[i + 1], spessore: spessoreDi(p, s.muri[i]) }],
+  };
+}
+
+export function spostaStanza(p: Progetto, stanzaId: string, origine: Punto): Progetto {
+  return { ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? { ...r, origine: { x: origine.x, y: origine.y } } : r)) };
+}
+
+// Ruota la stanza attorno al suo centro
+export function ruotaStanza(p: Progetto, stanzaId: string, delta: number): Progetto {
+  const s = p.stanze.find((x) => x.id === stanzaId);
+  if (!s) return p;
+  const lc = { x: s.punti.reduce((t, q) => t + q.x, 0) / s.punti.length, y: s.punti.reduce((t, q) => t + q.y, 0) / s.punti.length };
+  const w = aMondo(s, lc);
+  const rotazione = s.rotazione + delta;
+  const r0 = aMondo({ origine: { x: 0, y: 0 }, rotazione }, lc);
+  return { ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? { ...r, rotazione, origine: { x: w.x - r0.x, y: w.y - r0.y } } : r)) };
+}
+
+// Una porta/finestra trascinata resta attaccata al lato più vicino (misurato sulla linea centrale del muro).
+// "centro" è il punto dove la si porta, in coordinate della stanza.
+export function riagganciaApertura(s: Stanza, idApertura: number, centro: Punto): Stanza {
+  const ap = s.aperture.find((a) => a.id === idApertura);
+  if (!ap) return s;
+  const v = latoPiuVicino(s.punti, centro);
+  const a = s.punti[v.lato];
+  const b = s.punti[(v.lato + 1) % s.punti.length];
+  const lung = distanza(a, b);
+  const larghezza = Math.min(ap.larghezza, lung);
+  const posizione = Math.min(Math.max(v.t - larghezza / 2, 0), Math.max(lung - larghezza, 0));
+  return { ...s, aperture: s.aperture.map((x) => (x.id === idApertura ? { ...x, lato: v.lato, posizione, larghezza } : x)) };
+}
+
+// ---- Muri condivisi: riconoscimento automatico ----
+
+type LatoMondo = { s: number; i: number; a: Punto; b: Punto };
+
+function latiMondo(p: Progetto): LatoMondo[] {
+  const out: LatoMondo[] = [];
+  p.stanze.forEach((s, si) => {
+    const w = puntiMondo(s);
+    w.forEach((a, i) => out.push({ s: si, i, a, b: w[(i + 1) % w.length] }));
+  });
+  return out;
+}
+
+const coincidono = (x: LatoMondo, y: LatoMondo, tol: number) =>
+  (distanza(x.a, y.a) <= tol && distanza(x.b, y.b) <= tol) || (distanza(x.a, y.b) <= tol && distanza(x.b, y.a) <= tol);
+
+function conMuro(p: Progetto, si: number, lato: number, id: string): Progetto {
+  return { ...p, stanze: p.stanze.map((r, k) => (k === si ? { ...r, muri: r.muri.map((m, j) => (j === lato ? id : m)) } : r)) };
+}
+
+// Controlla i muri di tutto il progetto. Da chiamare quando si finisce di spostare qualcosa:
+// 1) un muro "condiviso" i cui lati non combaciano più viene separato;
+// 2) due lati vicini (entro "tol") e paralleli che si sovrappongono per più di 5 cm diventano UN muro:
+//    se uno è più lungo dell'altro viene spezzato nei punti di sovrapposizione;
+// 3) i punti dei lati condivisi vengono portati a coincidere esattamente.
+export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): Progetto {
+  let p = prog;
+
+  // 1) separa i muri che non combaciano più
+  const visti = new Map<string, LatoMondo>();
+  for (const l of latiMondo(p)) {
+    const id = p.stanze[l.s].muri[l.i];
+    const rif = visti.get(id);
+    if (!rif) visti.set(id, l);
+    else if (rif.s === l.s || !coincidono(rif, l, tol)) {
+      const nuovo = nuovoId();
+      p = { ...conMuro(p, l.s, l.i, nuovo), muri: [...p.muri, { id: nuovo, spessore: spessoreDi(p, id) }] };
+    }
+  }
+
+  // 2) spezza i lati che si sovrappongono solo in parte
+  for (let giro = 0; giro < 60; giro++) {
+    const lati = latiMondo(p);
+    let spezzato = false;
+    cerca: for (const A of lati) {
+      for (const B of lati) {
+        if (B.s <= A.s) continue;
+        const La = distanza(A.a, A.b);
+        const Lb = distanza(B.a, B.b);
+        if (La < 1e-6 || Lb < 1e-6) continue;
+        const ux = (A.b.x - A.a.x) / La;
+        const uy = (A.b.y - A.a.y) / La;
+        const par = (q: Punto) => (q.x - A.a.x) * ux + (q.y - A.a.y) * uy;
+        const perp = (q: Punto) => Math.abs((q.x - A.a.x) * uy - (q.y - A.a.y) * ux);
+        if (perp(B.a) > tol || perp(B.b) > tol) continue;
+        const t1 = par(B.a);
+        const t2 = par(B.b);
+        const lo = Math.max(0, Math.min(t1, t2));
+        const hi = Math.min(La, Math.max(t1, t2));
+        if (hi - lo < 0.05) continue;
+        const sulA = [hi, lo].filter((d) => d > tol && d < La - tol);
+        const vbx = (B.b.x - B.a.x) / Lb;
+        const vby = (B.b.y - B.a.y) / Lb;
+        const sulB = [hi, lo]
+          .map((d) => ({ x: A.a.x + ux * d, y: A.a.y + uy * d }))
+          .map((q) => (q.x - B.a.x) * vbx + (q.y - B.a.y) * vby)
+          .filter((d) => d > tol && d < Lb - tol)
+          .sort((x, y) => y - x);
+        if (sulA.length === 0 && sulB.length === 0) continue;
+        for (const d of sulA) p = dividiLatoProg(p, p.stanze[A.s].id, A.i, d);
+        for (const d of sulB) p = dividiLatoProg(p, p.stanze[B.s].id, B.i, d);
+        spezzato = true;
+        break cerca;
+      }
+    }
+    if (!spezzato) break;
+  }
+
+  // 3) unisci i lati coincidenti: stesso muro, stessi punti
+  for (let giro = 0; giro < 300; giro++) {
+    const lati = latiMondo(p);
+    let fatto = false;
+    cerca2: for (const A of lati) {
+      for (const B of lati) {
+        if (B.s <= A.s || !coincidono(A, B, tol)) continue;
+        const idA = p.stanze[A.s].muri[A.i];
+        const sB = p.stanze[B.s];
+        const stessoVerso = distanza(A.a, B.a) <= distanza(A.a, B.b);
+        const n = sB.punti.length;
+        // gli angoli di B vanno portati su quelli di A
+        const mosse: [number, Punto][] = [
+          [B.i, stessoVerso ? A.a : A.b],
+          [(B.i + 1) % n, stessoVerso ? A.b : A.a],
+        ];
+        const daSpostare = mosse.filter(([j, w]) => distanza(aMondo(sB, sB.punti[j]), w) > 0.0005);
+        if (sB.muri[B.i] !== idA || daSpostare.length) {
+          let q = sB.muri[B.i] === idA ? p : conMuro(p, B.s, B.i, idA);
+          if (daSpostare.length) {
+            q = {
+              ...q,
+              stanze: q.stanze.map((r, k) => {
+                if (k !== B.s) return r;
+                let out = r;
+                for (const [j, w] of daSpostare) out = conPunto(out, j, daMondo(r, w));
+                return out;
+              }),
+            };
+          }
+          p = q;
+          fatto = true;
+          break cerca2;
+        }
+      }
+    }
+    if (!fatto) break;
+  }
+
+  // 4) togli i muri che nessun lato richiama più
+  const usati = new Set(p.stanze.flatMap((s) => s.muri));
+  const muri = p.muri.filter((m) => usati.has(m.id));
+  return muri.length === p.muri.length ? p : { ...p, muri };
 }
 
 export type RigaRiepilogo = {
@@ -113,7 +413,10 @@ export function riepilogo(p: Progetto): { righe: RigaRiepilogo[]; areaTotale: nu
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const punto = (v: unknown): v is Punto => !!v && num((v as Punto).x) && num((v as Punto).y);
 
-function leggiStanza(v: unknown): Stanza | null {
+// Stanza letta dal file: la posa e i muri possono mancare (progetti salvati con la versione 1)
+type StanzaLetta = Omit<Stanza, "origine" | "rotazione" | "muri"> & Partial<Pick<Stanza, "origine" | "rotazione" | "muri">>;
+
+function leggiStanza(v: unknown): StanzaLetta | null {
   const s = v as Partial<Stanza> | null;
   if (!s || typeof s !== "object" || !Array.isArray(s.punti) || s.punti.length < 3 || !s.punti.every(punto)) return null;
   const n = s.punti.length;
@@ -132,6 +435,7 @@ function leggiStanza(v: unknown): Stanza | null {
   const copia = (pp: Punto[]) => pp.map((p) => ({ x: p.x, y: p.y }));
   const originali =
     Array.isArray(s.originali) && s.originali.length === n && s.originali.every(punto) ? copia(s.originali) : copia(s.punti);
+  const muri = Array.isArray(s.muri) && s.muri.length === n && s.muri.every((m) => typeof m === "string" && m) ? [...s.muri] : undefined;
   return {
     id: typeof s.id === "string" && s.id ? s.id : nuovoId(),
     nome: typeof s.nome === "string" ? s.nome : "",
@@ -141,23 +445,52 @@ function leggiStanza(v: unknown): Stanza | null {
     aperture,
     dubbi: Array.isArray(s.dubbi) ? s.dubbi.filter((d) => Number.isInteger(d) && d >= 0 && d < n) : [],
     metodo: typeof s.metodo === "string" ? s.metodo : "inserimento manuale",
+    origine: punto(s.origine) ? { x: s.origine.x, y: s.origine.y } : undefined,
+    rotazione: num(s.rotazione) ? s.rotazione : undefined,
+    muri,
   };
 }
 
-// Restituisce le stanze valide di un testo JSON (null se il file non è un rilievo)
+// Restituisce le stanze valide di un testo JSON (null se il file non è un rilievo).
+// Accetta la versione 1 (solo stanze) e la versione 2; restituisce sempre la 2.
 export function leggiProgetto(testo: string): Progetto | null {
   try {
-    const d = JSON.parse(testo) as Partial<Progetto>;
-    if (!d || d.versione !== 1 || !Array.isArray(d.stanze)) return null;
-    const stanze = d.stanze.map(leggiStanza).filter((s): s is Stanza => s !== null);
+    const d = JSON.parse(testo) as { versione?: unknown; stanze?: unknown; muri?: unknown; corrente?: unknown } | null;
+    if (!d || (d.versione !== 1 && d.versione !== 2) || !Array.isArray(d.stanze)) return null;
+    const lette = d.stanze.map(leggiStanza).filter((s): s is StanzaLetta => s !== null);
     // id unici
     const visti = new Set<string>();
-    for (const s of stanze) {
+    for (const s of lette) {
       while (visti.has(s.id)) s.id = nuovoId();
       visti.add(s.id);
     }
+
+    // muri conosciuti (versione 2)
+    const noti = new Map<string, number>();
+    if (Array.isArray(d.muri)) {
+      for (const m of d.muri as Partial<Muro>[]) {
+        if (m && typeof m.id === "string" && m.id && num(m.spessore) && m.spessore > 0 && m.spessore <= 1) noti.set(m.id, m.spessore);
+      }
+    }
+
+    // migrazione: le stanze senza posizione vengono messe in fila (ognuna ruotata col primo lato orizzontale)
+    const stanze: Stanza[] = [];
+    for (const l of lette) {
+      const rotazione = l.rotazione ?? rotazioneIniziale(l.punti);
+      const origine = l.origine ?? origineAccanto(stanze, l.punti, rotazione);
+      stanze.push({ ...l, rotazione, origine, muri: l.muri ?? l.punti.map(() => nuovoId()) });
+    }
+    const muri: Muro[] = [];
+    const presenti = new Set<string>();
+    for (const s of stanze) {
+      for (const id of s.muri) {
+        if (presenti.has(id)) continue;
+        presenti.add(id);
+        muri.push({ id, spessore: noti.get(id) ?? SPESSORE_MURO });
+      }
+    }
     const corrente = stanze.some((s) => s.id === d.corrente) ? (d.corrente as string) : (stanze[0]?.id ?? null);
-    return { versione: 1, stanze, corrente };
+    return { versione: 2, stanze, muri, corrente };
   } catch {
     return null;
   }

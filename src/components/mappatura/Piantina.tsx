@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { costruisciPiantina, fmtMetri, fmtMq, sigle, trattoApertura, type Apertura, type Punto } from "@/lib/mappatura/geometria";
+import { costruisciPiantina, distanza, fmtMetri, fmtMq, sigle, trattoApertura, type Apertura, type Punto } from "@/lib/mappatura/geometria";
 
 // Disegna la piantina in SVG: stanza + quote dei lati + area al centro.
 // Se è passato onSposta, gli angoli si possono trascinare con il dito/mouse per correggerli a mano.
@@ -13,6 +13,10 @@ export default function Piantina({
   aperture = [],
   nome,
   stati,
+  spessori,
+  onInizio,
+  onFine,
+  onApertura,
 }: {
   punti: Punto[];
   onSposta?: (indice: number, nuovo: Punto) => void;
@@ -21,11 +25,26 @@ export default function Piantina({
   nome?: string;
   // stato di ogni lato: "verificata" = misurata col metro (verde), "abbozzata" = a occhio (tratteggiato)
   stati?: ("abbozzata" | "verificata")[];
+  // spessore (m) del muro di ogni lato: disegnato in scala (almeno 4 px)
+  spessori?: number[];
+  // chiamata quando inizia un trascinamento (serve a raggruppare le modifiche per "Annulla")
+  onInizio?: () => void;
+  // chiamata quando il trascinamento finisce (il progetto ricontrolla i muri condivisi)
+  onFine?: () => void;
+  // trascinando una porta/finestra: nuovo centro in metri (coordinate della stanza); si aggancia al lato più vicino
+  onApertura?: (id: number, centro: Punto) => void;
 }) {
   const L = 600;
   const A = 460;
   // Durante il trascinamento la rotazione resta bloccata, così la stanza non "gira" sotto il dito
-  const [drag, setDrag] = useState<{ i: number; px: Punto[]; metri: Punto[]; scala: number; rot: number } | null>(null);
+  const [drag, setDrag] = useState<{
+    i: number;
+    px: Punto[];
+    metri: Punto[];
+    scala: number;
+    rot: number;
+    apertura?: { id: number; centro: Punto; da: Punto }; // trascinamento di una porta/finestra
+  } | null>(null);
   const p = costruisciPiantina(punti, L, A, 0.06, 18, drag?.rot);
   const centro = {
     x: p.punti.reduce((s, q) => s + q.x, 0) / p.punti.length,
@@ -39,17 +58,49 @@ export default function Piantina({
   function inizia(i: number, e: React.PointerEvent) {
     if (!onSposta || !(p.scala > 0)) return;
     svgRef.current?.setPointerCapture(e.pointerId);
+    onInizio?.();
     setDrag({ i, px: p.punti.map((q) => ({ ...q })), metri: punti.map((q) => ({ ...q })), scala: p.scala, rot: p.rot });
   }
-  function muovi(e: React.PointerEvent) {
+  function puntoSvg(e: React.PointerEvent): Punto | null {
     const svg = svgRef.current;
-    if (!drag || !svg || !onSposta) return;
+    if (!svg) return null;
     const pt = svg.createSVGPoint();
     pt.x = e.clientX;
     pt.y = e.clientY;
     const m = svg.getScreenCTM()?.inverse();
-    if (!m) return;
-    const q = pt.matrixTransform(m);
+    return m ? pt.matrixTransform(m) : null;
+  }
+  function iniziaApertura(a: Apertura, e: React.PointerEvent) {
+    if (!onApertura || !(p.scala > 0)) return;
+    const da = puntoSvg(e);
+    const A = punti[a.lato];
+    const B = punti[(a.lato + 1) % punti.length];
+    const len = distanza(A, B);
+    if (!da || !(len > 0)) return;
+    svgRef.current?.setPointerCapture(e.pointerId);
+    onInizio?.();
+    const m = a.posizione + a.larghezza / 2;
+    const centro = { x: A.x + ((B.x - A.x) * m) / len, y: A.y + ((B.y - A.y) * m) / len };
+    setDrag({ i: -1, px: [], metri: [], scala: p.scala, rot: p.rot, apertura: { id: a.id, centro, da } });
+  }
+  function fine() {
+    if (drag) onFine?.();
+    setDrag(null);
+  }
+  function muovi(e: React.PointerEvent) {
+    if (!drag) return;
+    const q = puntoSvg(e);
+    if (!q) return;
+    if (drag.apertura) {
+      if (!onApertura) return;
+      const dx = (q.x - drag.apertura.da.x) / drag.scala;
+      const dy = (q.y - drag.apertura.da.y) / drag.scala;
+      const c = Math.cos(drag.rot);
+      const sn = Math.sin(drag.rot);
+      onApertura(drag.apertura.id, { x: drag.apertura.centro.x + dx * c + dy * sn, y: drag.apertura.centro.y - dx * sn + dy * c });
+      return;
+    }
+    if (!onSposta) return;
     // lo spostamento sullo schermo va riportato nel riferimento originale (rotazione inversa)
     const dx = (q.x - drag.px[drag.i].x) / drag.scala;
     const dy = (q.y - drag.px[drag.i].y) / drag.scala;
@@ -75,8 +126,8 @@ export default function Piantina({
       role="img"
       aria-label="Piantina della stanza"
       onPointerMove={muovi}
-      onPointerUp={() => setDrag(null)}
-      onPointerCancel={() => setDrag(null)}
+      onPointerUp={fine}
+      onPointerCancel={fine}
     >
       <defs>
         {/* griglia sottile da foglio di progetto */}
@@ -87,9 +138,18 @@ export default function Piantina({
       <rect width={L} height={A} fill="url(#griglia)" />
       {/* pavimento */}
       <polygon points={poli} fill="#141c3a" />
-      {/* muri spessi, evidenziati */}
-      <polygon points={poli} fill="none" stroke={MURO} strokeWidth={9} strokeLinejoin="miter" />
-      <polygon points={poli} fill="none" stroke={SFONDO} strokeWidth={2} strokeLinejoin="miter" opacity={0.55} />
+      {/* muri: lo spessore reale in scala (almeno 4 px); i lati condivisi hanno lo stesso muro */}
+      {p.punti.map((q, i) => {
+        const r = p.punti[(i + 1) % p.punti.length];
+        const sp = spessori?.[i];
+        const w = sp ? Math.max(4, sp * p.scala) : 9;
+        return (
+          <g key={`muro${i}`} style={{ pointerEvents: "none" }}>
+            <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={MURO} strokeWidth={w} strokeLinecap="square" />
+            <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={SFONDO} strokeWidth={1.5} opacity={0.55} />
+          </g>
+        );
+      })}
       {/* stato dei lati: verde pieno = verificata, viola tratteggiato = abbozzata */}
       {stati &&
         p.punti.map((q, i) => {
@@ -128,9 +188,14 @@ export default function Piantina({
         if ((centro.x - mx) * nx + (centro.y - my) * ny < 0) { nx = -nx; ny = -ny; }
         const porta = a.tipo === "porta";
         return (
-          <g key={a.id} style={{ pointerEvents: "none" }}>
+          <g key={a.id}>
+            {onApertura && (
+              // zona più larga per afferrare l'apertura col dito e trascinarla su un altro punto del muro
+              <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="transparent" strokeWidth={26} strokeLinecap="round" style={{ cursor: "grab", touchAction: "none" }} onPointerDown={(e) => iniziaApertura(a, e)} />
+            )}
+            <g style={{ pointerEvents: "none" }}>
             {/* apertura nel muro */}
-            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#141c3a" strokeWidth={11} />
+            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#141c3a" strokeWidth={Math.max(11, (spessori?.[a.lato] ?? 0) * p.scala + 2)} />
             {porta ? (
               <>
                 {/* anta aperta a 90° + arco */}
@@ -147,6 +212,7 @@ export default function Piantina({
             <text x={mx + nx * 18} y={my + ny * 18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill={porta ? "#ffb454" : "#5ce1e6"} letterSpacing={1}>
               {sig[a.id]}
             </text>
+            </g>
           </g>
         );
       })}

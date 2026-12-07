@@ -6,6 +6,7 @@ import MisuraAR from "./MisuraAR";
 import Piantina from "./Piantina";
 import CorreggiPiantina from "./CorreggiPiantina";
 import ApertureEditor from "./ApertureEditor";
+import PiantaInsieme from "./PiantaInsieme";
 import {
   area,
   fmtMetri,
@@ -18,17 +19,25 @@ import {
   type Punto,
 } from "@/lib/mappatura/geometria";
 import {
+  aggiungiStanza,
+  cambiaPuntiProg,
   creaStanza,
-  dividiLato,
-  invalidaLatiDiPunto,
+  dividiLatoProg,
+  impostaSpessore,
   leggiProgetto,
+  normalizzaMuri,
   progettoVuoto,
+  riagganciaApertura,
   riepilogo,
+  spessoreDi,
+  spostaPuntoProg,
+  stanzaCondivisa,
   type Progetto,
   type StatoLato,
   type Stanza,
 } from "@/lib/mappatura/progetto";
 import { esportaPdf } from "@/lib/mappatura/pdf";
+import { aMondo } from "@/lib/mappatura/aggancio";
 import { isNativeArAvailable } from "@/lib/native-ar";
 import { caricaProgetto, rinominaProgetto, salvaDati } from "@/lib/mappatura/progetti-online";
 
@@ -257,21 +266,54 @@ function Cattura({
 }
 
 // ---- Passi 2-3: misure da verificare + porte e finestre ----
-function EditorStanza({ s, onChange }: { s: Stanza; onChange: (s: Stanza) => void }) {
+type ApplicaFn = (fn: (p: Progetto) => Progetto, chiave?: string) => void;
+
+// Spessore di un muro in cm; si conferma uscendo dal campo (o con Invio)
+function SpessoreMuro({ valoreM, onCambia }: { valoreM: number; onCambia: (m: number) => void }) {
+  const cm = Math.round(valoreM * 1000) / 10;
+  return (
+    <input
+      key={cm}
+      inputMode="decimal"
+      defaultValue={String(cm).replace(".", ",")}
+      aria-label="Spessore del muro in cm"
+      onBlur={(e) => {
+        const v = num(e.target.value) / 100;
+        if (v > 0 && v <= 1 && Math.abs(v - valoreM) > 1e-9) onCambia(v);
+        else e.target.value = String(cm).replace(".", ",");
+      }}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+function EditorStanza({
+  s,
+  prog,
+  onChange,
+  onProg,
+  onInizio,
+}: {
+  s: Stanza;
+  prog: Progetto;
+  onChange: (s: Stanza, chiave?: string) => void;
+  onProg: ApplicaFn;
+  onInizio: () => void;
+}) {
   const n = s.punti.length;
   const verificati = s.stati.filter((x) => x === "verificata").length;
   const modificata = s.punti.some((p, i) => p.x !== s.originali[i]?.x || p.y !== s.originali[i]?.y);
+  const spessori = s.muri.map((id) => spessoreDi(prog, id));
 
   function cambiaPunti(pts: Punto[], ver: number[], inv: number[] = []) {
-    const stati = s.stati.map((x, i) => (ver.includes(i) ? "verificata" : inv.includes(i) ? "abbozzata" : x)) as StatoLato[];
-    onChange({ ...s, punti: pts, stati });
+    onProg((p) => cambiaPuntiProg(p, s.id, pts, ver, inv));
   }
 
   return (
     <div className="card stack" style={{ marginTop: "1rem" }}>
       <label>
         Nome della stanza
-        <input value={s.nome} onChange={(e) => onChange({ ...s, nome: e.target.value })} placeholder="Es. Soggiorno" />
+        <input value={s.nome} onChange={(e) => onChange({ ...s, nome: e.target.value }, "t:nome")} placeholder="Es. Soggiorno" />
       </label>
       {s.dubbi.length > 0 && (
         <p className="error">
@@ -285,18 +327,18 @@ function EditorStanza({ s, onChange }: { s: Stanza; onChange: (s: Stanza) => voi
         aperture={s.aperture}
         nome={s.nome}
         stati={s.stati}
-        onSposta={(i, nuovo) =>
-          onChange({
-            ...s,
-            punti: s.punti.map((q, j) => (j === i ? nuovo : q)),
-            stati: invalidaLatiDiPunto(s.stati, i),
-            dubbi: s.dubbi.filter((d) => d !== i),
-          })
+        spessori={spessori}
+        onInizio={onInizio}
+        onFine={() => onProg((p) => normalizzaMuri(p), "drag")}
+        onSposta={(i, nuovo) => onProg((p) => spostaPuntoProg(p, s.id, i, nuovo), "drag")}
+        onApertura={(id, centro) =>
+          onProg((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? riagganciaApertura(r, id, centro) : r)) }), "drag")
         }
       />
       <p className="small" style={{ margin: 0 }}>
         <span style={{ color: "#5be3a0" }}>━ verificata</span> (misurata col metro) ·{" "}
         <span style={{ color: "#8f7df5" }}>┅ abbozzata</span> (a occhio) — <strong>{verificati} di {n}</strong> lati verificati.
+        {s.aperture.length > 0 && " Porte e finestre si possono trascinare sul disegno: restano attaccate al muro più vicino."}
       </p>
       <CorreggiPiantina
         punti={s.punti}
@@ -304,7 +346,17 @@ function EditorStanza({ s, onChange }: { s: Stanza; onChange: (s: Stanza) => voi
         modificata={modificata}
         onChange={cambiaPunti}
         onStato={(lato, stato) => onChange({ ...s, stati: s.stati.map((x, i) => (i === lato ? stato : x)) })}
-        onRipristina={() => onChange({ ...s, punti: s.originali.map((p) => ({ ...p })), stati: s.stati.map(() => "abbozzata" as StatoLato) })}
+        onRipristina={() =>
+          onProg((p) =>
+            cambiaPuntiProg(
+              p,
+              s.id,
+              s.originali,
+              [],
+              s.punti.map((_, i) => i),
+            ),
+          )
+        }
       />
       <details className="stack">
         <summary>Pareti curve: dividi un lato in due</summary>
@@ -318,11 +370,35 @@ function EditorStanza({ s, onChange }: { s: Stanza; onChange: (s: Stanza) => voi
               <span style={{ flex: 1 }}>
                 Lato {i + 1} ({fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % n]))})
               </span>
-              <button type="button" className="secondary piccolo" onClick={() => onChange(dividiLato(s, i))}>
+              <button type="button" className="secondary piccolo" onClick={() => onProg((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))}>
                 Dividi
               </button>
             </div>
           ))}
+        </div>
+      </details>
+      <details className="stack">
+        <summary>Spessore dei muri</summary>
+        <div className="stack" style={{ marginTop: ".75rem" }}>
+          <p className="muted small">
+            Lo spessore (in cm) si vede nel disegno. Un muro in comune con un&apos;altra stanza ha lo stesso spessore per entrambe.
+            I calcoli dei materiali non cambiano.
+          </p>
+          {s.punti.map((_, i) => {
+            const altra = stanzaCondivisa(prog, s.id, i);
+            return (
+              <div key={i} className="riga-lato">
+                <span style={{ flex: 1 }} className="small">
+                  Lato {i + 1}
+                  {altra ? ` · condiviso con «${altra.nome.trim() || "Senza nome"}»` : ""}
+                </span>
+                <div style={{ width: "6rem" }}>
+                  <SpessoreMuro valoreM={spessori[i]} onCambia={(m) => onProg((p) => impostaSpessore(p, s.muri[i], m), "t:spessore")} />
+                </div>
+                <span className="small">cm</span>
+              </div>
+            );
+          })}
         </div>
       </details>
       <ApertureEditor punti={s.punti} aperture={s.aperture} onChange={(items) => onChange({ ...s, aperture: items })} />
@@ -342,6 +418,13 @@ type StatoSalv = "salvato" | "salvo" | "errore" | "conflitto";
 
 export default function MappaturaStanza({ progettoId }: { progettoId: string }) {
   const [prog, setProg] = useState<Progetto>(progettoVuoto());
+  // Storico per Annulla / Ripeti: copie del progetto (le modifiche creano sempre un progetto nuovo, quindi basta tenerle)
+  const progRef = useRef<Progetto>(prog);
+  const passato = useRef<Progetto[]>([]);
+  const futuro = useRef<Progetto[]>([]);
+  const ultimaChiave = useRef<string | null>(null);
+  const timerChiave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [conteggi, setConteggi] = useState({ u: 0, r: 0 });
   const [nomeProg, setNomeProg] = useState("");
   const [caricato, setCaricato] = useState(false);
   const [errCarica, setErrCarica] = useState<string | null>(null);
@@ -365,6 +448,81 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     try { localStorage.setItem("mappatura-unita", u); } catch { /* ok */ }
   }
 
+  // Imposta il progetto senza toccare lo storico (caricamento, scelta della stanza)
+  const impostaProg = useCallback((p: Progetto, azzeraStorico = false) => {
+    progRef.current = p;
+    setProg(p);
+    if (azzeraStorico) {
+      passato.current = [];
+      futuro.current = [];
+      ultimaChiave.current = null;
+      setConteggi({ u: 0, r: 0 });
+    }
+  }, []);
+
+  // Applica una modifica al rilievo e la ricorda per Annulla.
+  // Con la stessa "chiave" più modifiche di fila (un trascinamento, la scrittura di un nome) contano come UN passo.
+  const applica = useCallback((fn: (p: Progetto) => Progetto, chiave?: string) => {
+    const att = progRef.current;
+    const nuovo = fn(att);
+    if (nuovo === att) return;
+    if (!(chiave && chiave === ultimaChiave.current)) {
+      passato.current.push(att);
+      if (passato.current.length > 100) passato.current.shift();
+      futuro.current = [];
+    }
+    ultimaChiave.current = chiave ?? null;
+    // le scritture di testo si raggruppano solo se ravvicinate; i trascinamenti finiscono con rompiGruppo()
+    if (timerChiave.current) clearTimeout(timerChiave.current);
+    if (chiave?.startsWith("t:")) timerChiave.current = setTimeout(() => (ultimaChiave.current = null), 1200);
+    progRef.current = nuovo;
+    setProg(nuovo);
+    setConteggi({ u: passato.current.length, r: 0 });
+  }, []);
+
+  const rompiGruppo = useCallback(() => {
+    ultimaChiave.current = null;
+  }, []);
+
+  const annulla = useCallback(() => {
+    const prima = passato.current.pop();
+    if (!prima) return;
+    const att = progRef.current;
+    futuro.current.push(att);
+    ultimaChiave.current = null;
+    // resta sulla stanza che si sta guardando, se esiste ancora
+    const corrente = prima.stanze.some((s) => s.id === att.corrente) ? att.corrente : prima.corrente;
+    progRef.current = { ...prima, corrente };
+    setProg(progRef.current);
+    setConteggi({ u: passato.current.length, r: futuro.current.length });
+  }, []);
+
+  const ripeti = useCallback(() => {
+    const dopo = futuro.current.pop();
+    if (!dopo) return;
+    const att = progRef.current;
+    passato.current.push(att);
+    ultimaChiave.current = null;
+    const corrente = dopo.stanze.some((s) => s.id === att.corrente) ? att.corrente : dopo.corrente;
+    progRef.current = { ...dopo, corrente };
+    setProg(progRef.current);
+    setConteggi({ u: passato.current.length, r: futuro.current.length });
+  }, []);
+
+  // Scorciatoie da tastiera: Ctrl/Cmd+Z annulla, Ctrl/Cmd+Maiusc+Z o Ctrl+Y ripete (non dentro ai campi di testo)
+  useEffect(() => {
+    function tasto(e: KeyboardEvent) {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); annulla(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); ripeti(); }
+    }
+    window.addEventListener("keydown", tasto);
+    return () => window.removeEventListener("keydown", tasto);
+  }, [annulla, ripeti]);
+
   // Carica (o ricarica) il progetto dal server
   const carica = useCallback(async () => {
     try {
@@ -376,14 +534,14 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       versioneServer.current = c.updated_at;
       modificato.current = false;
       setNomeProg(c.nome);
-      setProg(c.dati);
+      impostaProg(c.dati, true);
       setStatoSalv("salvato");
       setErrCarica(null);
       setCaricato(true);
     } catch (e) {
       setErrCarica(`Non riesco ad aprire il progetto: ${(e as Error).message}`);
     }
-  }, [progettoId]);
+  }, [progettoId, impostaProg]);
 
   useEffect(() => {
     carica();
@@ -434,7 +592,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           versioneServer.current = c.updated_at;
           primo.current = true; // non rimandare subito al server ciò che abbiamo appena letto
           setNomeProg(c.nome);
-          setProg(c.dati);
+          impostaProg(c.dati, true);
         }
       } catch { /* senza rete: si continua con la copia attuale */ }
     }
@@ -444,7 +602,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       document.removeEventListener("visibilitychange", alRitorno);
       window.removeEventListener("focus", alRitorno);
     };
-  }, [progettoId, caricato]);
+  }, [progettoId, caricato, impostaProg]);
 
   async function cambiaNome(n: string) {
     setNomeProg(n);
@@ -460,22 +618,27 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const corrente = prog.stanze.find((s) => s.id === prog.corrente) ?? null;
   const { righe, areaTotale } = useMemo(() => riepilogo(prog), [prog]);
 
-  function aggiornaStanza(s: Stanza) {
-    setProg((p) => ({ ...p, stanze: p.stanze.map((x) => (x.id === s.id ? s : x)) }));
+  function aggiornaStanza(s: Stanza, chiave?: string) {
+    applica((p) => ({ ...p, stanze: p.stanze.map((x) => (x.id === s.id ? s : x)) }), chiave);
+  }
+
+  function scegliStanza(id: string) {
+    if (progRef.current.corrente !== id) impostaProg({ ...progRef.current, corrente: id });
   }
 
   function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[]) {
     const s = creaStanza(nome.trim() || `Stanza ${prog.stanze.length + 1}`, punti, metodo, dubbi);
-    setProg((p) => ({ ...p, stanze: [...p.stanze, s], corrente: s.id }));
+    applica((p) => aggiungiStanza(p, s));
     setNuova(false);
     setMsg(null);
   }
 
   function elimina() {
     if (!corrente) return;
-    setProg((p) => {
+    // I muri condivisi restano alla stanza vicina; quelli senza più lati vengono tolti da normalizzaMuri
+    applica((p) => {
       const stanze = p.stanze.filter((x) => x.id !== corrente.id);
-      return { ...p, stanze, corrente: stanze[0]?.id ?? null };
+      return normalizzaMuri({ ...p, stanze, corrente: stanze[0]?.id ?? null });
     });
     setConfermaElimina(false);
   }
@@ -499,8 +662,21 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     }
     // Le stanze del file si AGGIUNGONO a quelle presenti: non si cancella nulla
     const presenti = new Set(prog.stanze.map((s) => s.id));
-    const nuove = letto.stanze.map((s) => (presenti.has(s.id) ? { ...s, id: `${s.id}-i${Date.now().toString(36)}` } : s));
-    setProg((p) => ({ ...p, stanze: [...p.stanze, ...nuove], corrente: nuove[0].id }));
+    const suffisso = Date.now().toString(36);
+    // anche gli id dei muri si rinnovano: le stanze importate non si agganciano per errore a quelle presenti
+    const rinomina = (id: string) => `${id}-i${suffisso}`;
+    const nuove = letto.stanze.map((s) => ({
+      ...(presenti.has(s.id) ? { ...s, id: rinomina(s.id) } : s),
+      muri: s.muri.map(rinomina),
+    }));
+    const muriNuovi = letto.muri.map((m) => ({ ...m, id: rinomina(m.id) }));
+    applica((p) => {
+      // le stanze importate vanno a destra di quelle presenti (la loro posizione nel file riguarda un altro progetto)
+      const maxX = p.stanze.length ? Math.max(...p.stanze.flatMap((s) => s.punti.map((q) => aMondo(s, q).x))) + 1 : 0;
+      const minX = Math.min(...nuove.flatMap((s) => s.punti.map((q) => aMondo(s, q).x)));
+      const spostate = p.stanze.length ? nuove.map((s) => ({ ...s, origine: { x: s.origine.x + maxX - minX, y: s.origine.y } })) : nuove;
+      return { ...p, stanze: [...p.stanze, ...spostate], muri: [...p.muri, ...muriNuovi], corrente: nuove[0].id };
+    });
     setNuova(false);
     setMsg(`Importate ${nuove.length} stanze.`);
   }
@@ -545,7 +721,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
               type="button"
               className={!mostraCattura && s.id === prog.corrente ? "tab attiva" : "tab"}
               onClick={() => {
-                setProg((p) => ({ ...p, corrente: s.id }));
+                scegliStanza(s.id);
                 setNuova(false);
                 setConfermaElimina(false);
               }}
@@ -558,6 +734,15 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           </button>
         </div>
       )}
+
+      <div className="riga-lato" style={{ marginBottom: "1rem" }}>
+        <button type="button" className="secondary piccolo" onClick={annulla} disabled={conteggi.u === 0} title="Annulla (Ctrl+Z)">
+          ↶ Annulla
+        </button>
+        <button type="button" className="secondary piccolo" onClick={ripeti} disabled={conteggi.r === 0} title="Ripeti (Ctrl+Maiusc+Z)">
+          ↷ Ripeti
+        </button>
+      </div>
 
       <div className="tabs" style={{ marginBottom: "1rem" }} aria-label="Unità di misura">
         {(["mm", "cm", "m"] as Unita[]).map((u) => (
@@ -579,7 +764,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       ) : (
         corrente && (
           <>
-            <EditorStanza s={corrente} onChange={aggiornaStanza} />
+            <EditorStanza s={corrente} prog={prog} onChange={aggiornaStanza} onProg={applica} onInizio={rompiGruppo} />
             <div style={{ marginTop: "1rem" }} className="stack">
               {!confermaElimina ? (
                 <button type="button" className="secondary" onClick={() => setConfermaElimina(true)}>
@@ -595,6 +780,10 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
             </div>
           </>
         )
+      )}
+
+      {prog.stanze.length >= 2 && (
+        <PiantaInsieme prog={prog} onApplica={applica} onInizio={rompiGruppo} onSeleziona={scegliStanza} />
       )}
 
       {prog.stanze.length > 0 && (
