@@ -65,7 +65,7 @@ function Svg({ nome }: { nome: Icona }) {
 
 export default function Sidebar({ email }: { email: string }) {
   const pathname = usePathname();
-  const corrente = links.find((l) => l.href === pathname);
+  const corrente = links.find((l) => l.href === pathname || (l.href !== "/" && pathname.startsWith(l.href + "/")));
 
   return (
     <>
@@ -87,8 +87,8 @@ export default function Sidebar({ email }: { email: string }) {
             <Link
               key={l.href}
               href={l.href}
-              className={[pathname === l.href ? "active" : "", l.centro ? "centro" : ""].join(" ").trim()}
-              aria-current={pathname === l.href ? "page" : undefined}
+              className={[(pathname === l.href || (l.href !== "/" && pathname.startsWith(l.href + "/"))) ? "active" : "", l.centro ? "centro" : ""].join(" ").trim()}
+              aria-current={pathname === l.href || (l.href !== "/" && pathname.startsWith(l.href + "/")) ? "page" : undefined}
             >
               <span className="nav-icona">
                 <Svg nome={l.icona} />
