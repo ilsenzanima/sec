@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MisuraAR from "./MisuraAR";
 import Piantina from "./Piantina";
 import CorreggiPiantina from "./CorreggiPiantina";
@@ -17,7 +18,6 @@ import {
   type Punto,
 } from "@/lib/mappatura/geometria";
 import {
-  CHIAVE_SALVATAGGIO,
   creaStanza,
   dividiLato,
   invalidaLatiDiPunto,
@@ -30,6 +30,7 @@ import {
 } from "@/lib/mappatura/progetto";
 import { esportaPdf } from "@/lib/mappatura/pdf";
 import { isNativeArAvailable } from "@/lib/native-ar";
+import { caricaProgetto, rinominaProgetto, salvaDati } from "@/lib/mappatura/progetti-online";
 
 type Supporto = { ok: boolean; motivo: string; dettagli: string[] };
 type Riga = { lato: string; angolo: string };
@@ -336,13 +337,22 @@ function EditorStanza({ s, onChange }: { s: Stanza; onChange: (s: Stanza) => voi
   );
 }
 
-// ---- Rilievo: più stanze, salvate sul dispositivo ----
-export default function MappaturaStanza() {
+// ---- Rilievo: più stanze, salvate online nel progetto ----
+type StatoSalv = "salvato" | "salvo" | "errore" | "conflitto";
+
+export default function MappaturaStanza({ progettoId }: { progettoId: string }) {
   const [prog, setProg] = useState<Progetto>(progettoVuoto());
+  const [nomeProg, setNomeProg] = useState("");
   const [caricato, setCaricato] = useState(false);
+  const [errCarica, setErrCarica] = useState<string | null>(null);
+  const [statoSalv, setStatoSalv] = useState<StatoSalv>("salvato");
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
+  // Marca di tempo dell'ultimo salvataggio noto sul server (serve a riconoscere modifiche da un altro dispositivo)
+  const versioneServer = useRef<string>("");
+  const modificato = useRef(false); // ci sono modifiche non ancora salvate
+  const inSalvataggio = useRef(false);
   // Unità di visualizzazione (mm, cm, m): ricordata sul dispositivo. Le misure interne restano in metri.
   const [unita, setUnita] = useState<Unita>("m");
   impostaUnita(unita); // prima del disegno, così tutte le quote usano l'unità scelta
@@ -355,27 +365,97 @@ export default function MappaturaStanza() {
     try { localStorage.setItem("mappatura-unita", u); } catch { /* ok */ }
   }
 
-  // Carica il rilievo salvato (solo nel browser)
-  useEffect(() => {
+  // Carica (o ricarica) il progetto dal server
+  const carica = useCallback(async () => {
     try {
-      const t = localStorage.getItem(CHIAVE_SALVATAGGIO);
-      const p = t ? leggiProgetto(t) : null;
-      if (p) setProg(p);
-    } catch {
-      /* archivio non disponibile: si lavora senza salvataggio */
+      const c = await caricaProgetto(progettoId);
+      if (!c) {
+        setErrCarica("Progetto non trovato. Potrebbe essere stato eliminato.");
+        return;
+      }
+      versioneServer.current = c.updated_at;
+      modificato.current = false;
+      setNomeProg(c.nome);
+      setProg(c.dati);
+      setStatoSalv("salvato");
+      setErrCarica(null);
+      setCaricato(true);
+    } catch (e) {
+      setErrCarica(`Non riesco ad aprire il progetto: ${(e as Error).message}`);
     }
-    setCaricato(true);
-  }, []);
+  }, [progettoId]);
 
-  // Salva a ogni modifica
+  useEffect(() => {
+    carica();
+  }, [carica]);
+
+  // Salva online, qualche istante dopo l'ultima modifica
+  const salva = useCallback(async () => {
+    if (inSalvataggio.current) return;
+    inSalvataggio.current = true;
+    setStatoSalv("salvo");
+    modificato.current = false;
+    try {
+      const r = await salvaDati(progettoId, prog, versioneServer.current);
+      if (r.stato === "ok") {
+        versioneServer.current = r.updated_at;
+        setStatoSalv(modificato.current ? "salvo" : "salvato");
+      } else {
+        setStatoSalv("conflitto");
+      }
+    } catch {
+      modificato.current = true;
+      setStatoSalv("errore");
+    } finally {
+      inSalvataggio.current = false;
+    }
+  }, [progettoId, prog]);
+
+  const primo = useRef(true);
   useEffect(() => {
     if (!caricato) return;
-    try {
-      localStorage.setItem(CHIAVE_SALVATAGGIO, JSON.stringify(prog));
-    } catch {
-      setMsg("Non riesco a salvare sul dispositivo (spazio pieno o archivio bloccato). Usa «Esporta» per non perdere il lavoro.");
+    if (primo.current) {
+      primo.current = false; // il primo cambiamento è il caricamento stesso
+      return;
     }
-  }, [prog, caricato]);
+    modificato.current = true;
+    setStatoSalv("salvo");
+    const t = setTimeout(salva, 800);
+    return () => clearTimeout(t);
+  }, [prog, caricato, salva]);
+
+  // Rientrando nella pagina (cambio scheda, ritorno dall'app) prende le modifiche fatte altrove
+  useEffect(() => {
+    async function alRitorno() {
+      if (document.visibilityState !== "visible" || !caricato || modificato.current || inSalvataggio.current) return;
+      try {
+        const c = await caricaProgetto(progettoId);
+        if (c && c.updated_at !== versioneServer.current && !modificato.current) {
+          versioneServer.current = c.updated_at;
+          primo.current = true; // non rimandare subito al server ciò che abbiamo appena letto
+          setNomeProg(c.nome);
+          setProg(c.dati);
+        }
+      } catch { /* senza rete: si continua con la copia attuale */ }
+    }
+    document.addEventListener("visibilitychange", alRitorno);
+    window.addEventListener("focus", alRitorno);
+    return () => {
+      document.removeEventListener("visibilitychange", alRitorno);
+      window.removeEventListener("focus", alRitorno);
+    };
+  }, [progettoId, caricato]);
+
+  async function cambiaNome(n: string) {
+    setNomeProg(n);
+  }
+  async function salvaNome() {
+    try {
+      await rinominaProgetto(progettoId, nomeProg.trim() || "Senza nome");
+    } catch (e) {
+      setMsg(`Non riesco a rinominare il progetto: ${(e as Error).message}`);
+    }
+  }
 
   const corrente = prog.stanze.find((s) => s.id === prog.corrente) ?? null;
   const { righe, areaTotale } = useMemo(() => riepilogo(prog), [prog]);
@@ -429,8 +509,33 @@ export default function MappaturaStanza() {
 
   return (
     <>
-      <h1>Rilievo stanze</h1>
-      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: il rilievo si salva da solo su questo dispositivo.</p>
+      <p className="small" style={{ margin: 0 }}>
+        <Link href="/mappatura-stanza">← Tutti i progetti</Link>
+      </p>
+      {errCarica && <p className="error">{errCarica}</p>}
+      {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}
+      {caricato && (
+        <>
+      <input
+        aria-label="Nome del progetto"
+        value={nomeProg}
+        onChange={(e) => cambiaNome(e.target.value)}
+        onBlur={salvaNome}
+        style={{ fontSize: "1.5rem", fontWeight: 600, marginTop: ".5rem" }}
+      />
+      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: il progetto si salva da solo online.</p>
+      <p className="small" style={{ color: statoSalv === "salvato" ? "#5be3a0" : statoSalv === "salvo" ? undefined : "#ff7b7b" }}>
+        {statoSalv === "salvato" && "✓ Salvato online"}
+        {statoSalv === "salvo" && "Salvataggio in corso…"}
+        {statoSalv === "errore" && "Non riesco a salvare (connessione?). Riprovo alla prossima modifica: intanto usa «Esporta»."}
+        {statoSalv === "conflitto" && (
+          <>
+            Questo progetto è stato modificato da un altro dispositivo. Per non perdere nulla non ho sovrascritto.{" "}
+            <button type="button" className="piccolo" onClick={() => { primo.current = true; carica(); }}>Ricarica la versione online</button>{" "}
+            (perdi le ultime modifiche fatte qui; prima puoi usare «Esporta»)
+          </>
+        )}
+      </p>
 
       {prog.stanze.length > 0 && (
         <div className="tabs" style={{ marginBottom: "1rem" }}>
@@ -518,8 +623,8 @@ export default function MappaturaStanza() {
       <div className="card stack" style={{ marginTop: "1rem" }}>
         <h2>Salvataggio</h2>
         <p className="muted small" style={{ margin: 0 }}>
-          Il rilievo è salvato su questo dispositivo, nel browser o nell&apos;app. Se cancelli i dati del browser si perde:
-          esporta ogni tanto un file di copia.
+          Il progetto si salva da solo online e lo trovi sia dal sito sia dall&apos;app. Il file .json è una copia di
+          sicurezza che puoi esportare e reimportare quando vuoi.
         </p>
         <div className="riga-lato">
           <button type="button" className="secondary" onClick={esporta} disabled={prog.stanze.length === 0}>
@@ -531,6 +636,8 @@ export default function MappaturaStanza() {
           </label>
         </div>
       </div>
+        </>
+      )}
     </>
   );
 }

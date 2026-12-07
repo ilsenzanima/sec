@@ -1,5 +1,5 @@
-import MappaturaStanza from "@/components/mappatura/MappaturaStanza";
+import ElencoProgetti from "@/components/mappatura/ElencoProgetti";
 
 export default function MappaturaStanzaPage() {
-  return <MappaturaStanza />;
+  return <ElencoProgetti />;
 }
