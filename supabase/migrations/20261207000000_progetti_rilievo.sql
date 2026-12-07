@@ -36,11 +36,15 @@ create trigger progetti_rilievo_touch
 alter table public.progetti_rilievo enable row level security;
 
 -- Ognuno vede e modifica solo i propri progetti
+drop policy if exists "progetti_rilievo_select_own" on public.progetti_rilievo;
 create policy "progetti_rilievo_select_own" on public.progetti_rilievo
   for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "progetti_rilievo_insert_own" on public.progetti_rilievo;
 create policy "progetti_rilievo_insert_own" on public.progetti_rilievo
   for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists "progetti_rilievo_update_own" on public.progetti_rilievo;
 create policy "progetti_rilievo_update_own" on public.progetti_rilievo
   for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "progetti_rilievo_delete_own" on public.progetti_rilievo;
 create policy "progetti_rilievo_delete_own" on public.progetti_rilievo
   for delete to authenticated using (user_id = (select auth.uid()));
