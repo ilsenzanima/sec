@@ -11,11 +11,13 @@ export default function Piantina({
   onSposta,
   dubbi = [],
   aperture = [],
+  nome,
 }: {
   punti: Punto[];
   onSposta?: (indice: number, nuovo: Punto) => void;
   dubbi?: number[];
   aperture?: Apertura[];
+  nome?: string;
 }) {
   const L = 600;
   const A = 460;
@@ -50,6 +52,12 @@ export default function Piantina({
     });
   }
 
+  // Colori dello stile "da progetto" (sfondo scuro, muri chiari e spessi)
+  const MURO = "#c9d4ff";
+  const SFONDO = "#0b1020";
+  const poli = p.punti.map((q) => `${q.x},${q.y}`).join(" ");
+  const etichetta = (nome ?? "").trim().toUpperCase() || "STANZA";
+
   return (
     <svg
       ref={svgRef}
@@ -61,14 +69,19 @@ export default function Piantina({
       onPointerUp={() => setDrag(null)}
       onPointerCancel={() => setDrag(null)}
     >
-      <polygon
-        points={p.punti.map((q) => `${q.x},${q.y}`).join(" ")}
-        fill="#e8f0ff"
-        stroke="#2563eb"
-        strokeWidth={3}
-        strokeLinejoin="round"
-      />
-      {/* porte (arancione) e finestre (azzurro): un tratto sul lato, senza spezzarlo */}
+      <defs>
+        {/* griglia sottile da foglio di progetto */}
+        <pattern id="griglia" width="20" height="20" patternUnits="userSpaceOnUse">
+          <path d="M20 0H0V20" fill="none" stroke="#1a2444" strokeWidth="1" />
+        </pattern>
+      </defs>
+      <rect width={L} height={A} fill="url(#griglia)" />
+      {/* pavimento */}
+      <polygon points={poli} fill="#141c3a" />
+      {/* muri spessi, evidenziati */}
+      <polygon points={poli} fill="none" stroke={MURO} strokeWidth={9} strokeLinejoin="miter" />
+      <polygon points={poli} fill="none" stroke={SFONDO} strokeWidth={2} strokeLinejoin="miter" opacity={0.55} />
+      {/* porte (arco di apertura) e finestre (doppia linea): disegnate sul muro */}
       {aperture.map((a) => {
         const A = p.punti[a.lato];
         const B = p.punti[(a.lato + 1) % p.punti.length];
@@ -78,12 +91,31 @@ export default function Piantina({
         if (t1 <= t0) return null;
         const x0 = A.x + (B.x - A.x) * t0, y0 = A.y + (B.y - A.y) * t0;
         const x1 = A.x + (B.x - A.x) * t1, y1 = A.y + (B.y - A.y) * t1;
-        const colore = a.tipo === "porta" ? "#f59e0b" : "#06b6d4";
+        const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+        const w = Math.hypot(x1 - x0, y1 - y0);
+        const ux = (x1 - x0) / (w || 1), uy = (y1 - y0) / (w || 1);
+        // normale rivolta verso l'interno della stanza
+        let nx = -uy, ny = ux;
+        if ((centro.x - mx) * nx + (centro.y - my) * ny < 0) { nx = -nx; ny = -ny; }
+        const porta = a.tipo === "porta";
         return (
           <g key={a.id} style={{ pointerEvents: "none" }}>
-            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={9} strokeLinecap="butt" />
-            {a.tipo === "finestra" && <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#fff" strokeWidth={2.5} />}
-            <text x={(x0 + x1) / 2} y={(y0 + y1) / 2} dy={-12} textAnchor="middle" fontSize={12} fontWeight={700} fill="#1c2530">
+            {/* apertura nel muro */}
+            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#141c3a" strokeWidth={11} />
+            {porta ? (
+              <>
+                {/* anta aperta a 90° + arco */}
+                <line x1={x0} y1={y0} x2={x0 + nx * w} y2={y0 + ny * w} stroke="#ffb454" strokeWidth={3} strokeLinecap="round" />
+                <path d={`M ${x1} ${y1} A ${w} ${w} 0 0 ${nx * uy - ny * ux > 0 ? 0 : 1} ${x0 + nx * w} ${y0 + ny * w}`} fill="none" stroke="#ffb454" strokeWidth={1.5} strokeDasharray="4 3" />
+              </>
+            ) : (
+              <>
+                <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5ce1e6" strokeWidth={9} />
+                <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#141c3a" strokeWidth={5} />
+                <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5ce1e6" strokeWidth={1.5} />
+              </>
+            )}
+            <text x={mx + nx * 18} y={my + ny * 18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill={porta ? "#ffb454" : "#5ce1e6"} letterSpacing={1}>
               {sig[a.id]}
             </text>
           </g>
@@ -91,8 +123,8 @@ export default function Piantina({
       })}
       {p.punti.map((q, i) => (
         <g key={i}>
-          <circle cx={q.x} cy={q.y} r={dubbi.includes(i) ? 6 : 4} fill={dubbi.includes(i) ? "#f59e0b" : "#2563eb"} />
-          <text x={q.x} y={q.y} dx={q.x < centro.x ? -12 : 12} dy={q.y < centro.y ? -10 : 16} textAnchor="middle" fontSize={11} fill="#64748b" style={{ pointerEvents: "none" }}>
+          <circle cx={q.x} cy={q.y} r={dubbi.includes(i) ? 7 : 5} fill={dubbi.includes(i) ? "#ffb454" : "#8f7df5"} stroke={SFONDO} strokeWidth={2} />
+          <text x={q.x} y={q.y} dx={q.x < centro.x ? -16 : 16} dy={q.y < centro.y ? -14 : 20} textAnchor="middle" fontSize={10} fill="#6f7ba6" style={{ pointerEvents: "none" }}>
             {i + 1}
           </text>
           {onSposta && (
@@ -116,14 +148,18 @@ export default function Piantina({
           transform={`rotate(${l.testo.angolo} ${l.testo.x} ${l.testo.y})`}
           textAnchor="middle"
           dominantBaseline="middle"
-          fontSize={14}
-          fill="#1c2530"
+          fontSize={13}
+          fill="#9aa4c7"
           style={{ pointerEvents: "none" }}
         >
           {fmtMetri(l.lunghezza)}
         </text>
       ))}
-      <text x={centro.x} y={centro.y} textAnchor="middle" dominantBaseline="middle" fontSize={20} fontWeight={700} fill="#1c2530" style={{ pointerEvents: "none" }}>
+      {/* etichetta stanza in maiuscolo sottile + area */}
+      <text x={centro.x} y={centro.y - 10} textAnchor="middle" dominantBaseline="middle" fontSize={13} fontWeight={300} letterSpacing={4} fill="#b4a8ff" style={{ pointerEvents: "none" }}>
+        {etichetta}
+      </text>
+      <text x={centro.x} y={centro.y + 14} textAnchor="middle" dominantBaseline="middle" fontSize={18} fontWeight={600} fill="#e9ecfa" style={{ pointerEvents: "none" }}>
         {fmtMq(p.area)}
       </text>
     </svg>

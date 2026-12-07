@@ -37,11 +37,11 @@ const icone = {
 type Icona = keyof typeof icone;
 
 // Voci del menu: qui aggiungeremo i futuri strumenti di calcolo
-const links: { href: string; label: string; titolo: string; icona: Icona }[] = [
+const links: { href: string; label: string; titolo: string; icona: Icona; centro?: boolean }[] = [
   { href: "/", label: "Home", titolo: "Strumenti di calcolo", icona: "home" },
   { href: "/lastre", label: "Lastre", titolo: "Lastre", icona: "lastre" },
+  { href: "/mappatura-stanza", label: "Stanza", titolo: "Mappatura stanza", icona: "stanza", centro: true },
   { href: "/viti-struttura", label: "Struttura", titolo: "Viti e struttura", icona: "viti" },
-  { href: "/mappatura-stanza", label: "Stanza", titolo: "Mappatura stanza", icona: "stanza" },
   { href: "/scarica-app", label: "App", titolo: "Scarica app", icona: "app" },
 ];
 
@@ -87,7 +87,7 @@ export default function Sidebar({ email }: { email: string }) {
             <Link
               key={l.href}
               href={l.href}
-              className={pathname === l.href ? "active" : ""}
+              className={[pathname === l.href ? "active" : "", l.centro ? "centro" : ""].join(" ").trim()}
               aria-current={pathname === l.href ? "page" : undefined}
             >
               <span className="nav-icona">

@@ -27,6 +27,7 @@ export default function HomePage() {
     <>
       <h1>Dashboard</h1>
       <p className="muted intro">Scegli uno strumento di calcolo.</p>
+      <div className="onda" aria-hidden="true" />
       <div className="grid">
         {tools.map((t) => (
           <Link key={t.href} href={t.href} className="card tool">

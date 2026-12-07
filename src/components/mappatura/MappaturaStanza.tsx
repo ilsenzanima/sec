@@ -243,6 +243,7 @@ export default function MappaturaStanza() {
             punti={punti}
             dubbi={modo === "ar" ? dubbi : []}
             aperture={aperture}
+            nome={nome}
             onSposta={(i, nuovo) => setMod({ base, punti: punti.map((q, j) => (j === i ? nuovo : q)) })}
           />
           <ApertureEditor punti={punti} aperture={aperture} onChange={(items) => setAp({ base, items })} />
