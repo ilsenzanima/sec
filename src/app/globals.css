@@ -36,32 +36,81 @@ button.secondary { background: #e8ebef; color: #1c2530; width: 100%; }
 button.secondary:hover { background: #dce0e6; }
 .error { color: #b91c1c; background: #fee2e2; padding: .5rem .75rem; border-radius: 8px; margin: 0; }
 
-/* Dashboard */
+/* Dashboard (stile app: barra in basso su telefono, menu laterale su desktop) */
 .shell { display: flex; min-height: 100vh; }
 .sidebar {
   width: 240px; background: #fff; border-right: 1px solid #e1e5ea;
   display: flex; flex-direction: column; padding: 1rem; gap: 1rem;
+  position: sticky; top: 0; height: 100vh;
 }
 .brand { font-weight: 700; font-size: 1.1rem; }
 .sidebar nav { display: flex; flex-direction: column; gap: .25rem; flex: 1; }
-.sidebar nav a { padding: .55rem .75rem; border-radius: 8px; }
+.sidebar nav a { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; border-radius: 10px; }
 .sidebar nav a:hover { background: #f0f3f6; }
 .sidebar nav a.active { background: #e0e9ff; color: #1d4fd8; font-weight: 600; }
+.nav-icona { display: grid; place-items: center; }
 .sidebar-footer { display: flex; flex-direction: column; gap: .5rem; }
 .content { flex: 1; padding: 2rem; max-width: 1000px; }
+.topbar { display: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.tool { display: block; transition: transform .1s, box-shadow .15s; }
 .tool:hover { border-color: #2563eb; }
+.tool:active { transform: scale(.98); }
+.tool-testa { display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem; }
+.tool-icona {
+  width: 44px; height: 44px; border-radius: 12px; background: #e0e9ff; color: #2563eb;
+  display: grid; place-items: center; flex: none;
+}
+.tool-testa h2 { margin: 0; }
+.tool .muted { margin: 0 0 .5rem; font-size: .9rem; }
 .badge {
   display: inline-block; font-size: .75rem; background: #fef3c7; color: #92400e;
   padding: .1rem .5rem; border-radius: 999px;
 }
+.icon-btn {
+  width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
+  background: transparent; color: #1c2530; border-radius: 50%;
+}
+.icon-btn:hover { background: #eef1f5; }
 
 @media (max-width: 720px) {
+  body { background: #f2f4f8; font-size: 16px; }
   .shell { flex-direction: column; }
-  .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .sidebar nav { flex-direction: row; flex: 1 1 100%; order: 3; }
-  .sidebar-footer { flex-direction: row; align-items: center; margin-left: auto; }
-  .content { padding: 1rem; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 20; height: calc(52px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) .5rem 0 1rem;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid #e6e9ef;
+  }
+  .topbar-titolo { font-size: 1.1rem; font-weight: 700; }
+  .sidebar {
+    position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; height: auto; width: 100%;
+    flex-direction: row; padding: 0; gap: 0; border-right: 0; border-top: 1px solid #e6e9ef;
+    background: rgba(255,255,255,.96); backdrop-filter: blur(10px);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .sidebar .brand, .sidebar-footer { display: none; }
+  .sidebar nav { flex-direction: row; gap: 0; width: 100%; }
+  .sidebar nav a {
+    flex: 1; flex-direction: column; justify-content: center; gap: .1rem;
+    padding: .45rem 0 .4rem; border-radius: 0; color: #6b7785; font-size: .7rem;
+  }
+  .sidebar nav a:hover { background: transparent; }
+  .sidebar nav a.active { background: transparent; color: #2563eb; }
+  .nav-icona { width: 52px; height: 30px; border-radius: 999px; transition: background .15s; }
+  .sidebar nav a.active .nav-icona { background: #e0e9ff; }
+  .content {
+    padding: 1rem 1rem calc(84px + env(safe-area-inset-bottom)); max-width: none; width: 100%;
+  }
+  h1 { display: none; }
+  .grid { grid-template-columns: 1fr; gap: .75rem; }
+  .card { border-radius: 16px; border: 0; box-shadow: 0 1px 3px rgba(20,30,50,.08); padding: 1rem; }
+  button { min-height: 48px; border-radius: 12px; }
+  input { min-height: 48px; border-radius: 12px; font-size: 16px; }
+  .tabs { background: #e8ebef; padding: 4px; border-radius: 14px; flex-wrap: nowrap; }
+  .tabs .tab { flex: 1; background: transparent; min-height: 42px; border-radius: 10px; font-size: .9rem; }
+  .tabs .tab.attiva { background: #fff; color: #1d4fd8; box-shadow: 0 1px 3px rgba(20,30,50,.15); }
 }
 
 /* Mappatura stanza */
@@ -94,3 +143,4 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .ar-mini { position: absolute; top: 1rem; right: 1rem; width: 6rem; height: 6rem; background: rgba(0,0,0,.6); border-radius: 10px; }
 .ar-bottoni { position: absolute; bottom: 1.5rem; left: 1rem; right: 1rem; display: flex; gap: .75rem; pointer-events: auto; }
 .ar-bottoni button { flex: 1; }
+.muted.intro { margin-top: 0; }
