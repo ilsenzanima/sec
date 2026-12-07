@@ -130,7 +130,13 @@ export default function MisuraAR({
       session.addEventListener("select", () => {
         const hit = ultimoHitRef.current;
         if (!hit) return;
-        puntiRef.current = [...puntiRef.current, hit];
+        const pts = puntiRef.current;
+        // Tocco entro ~2 cm dal primo punto: chiude la stanza (il punto non viene aggiunto)
+        if (pts.length >= 3 && distanza(hit, pts[0]) <= 0.02) {
+          session.end().catch(() => {});
+          return;
+        }
+        puntiRef.current = [...pts, hit];
         setHud((h) => ({ ...h, punti: [...puntiRef.current] }));
       });
 
@@ -188,7 +194,7 @@ export default function MisuraAR({
                 ? "Muovi lentamente il telefono per far riconoscere il pavimento…"
                 : n === 0
                   ? "Punta il puntino su un angolo e tocca lo schermo."
-                  : "Vai all'angolo successivo e tocca. Servono almeno 3 punti."}
+                  : "Vai all'angolo successivo e tocca. Servono almeno 3 punti. Per chiudere, tocca sul primo punto."}
             </div>
           </div>
           {mini && (

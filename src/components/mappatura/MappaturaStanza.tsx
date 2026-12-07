@@ -8,6 +8,8 @@ import ApertureEditor from "./ApertureEditor";
 import {
   area,
   fmtMetri,
+  impostaUnita,
+  type Unita,
   fmtMq,
   perimetro,
   puntiDaLati,
@@ -225,6 +227,14 @@ function Cattura({
           <button type="button" className="secondary" onClick={() => setRighe((rs) => [...rs, { lato: "", angolo: "90" }])}>
             + Aggiungi lato
           </button>
+          {righe.length > 3 && (
+            <button type="button" className="secondary" onClick={() => setRighe((rs) => rs.slice(0, -1))}>
+              Annulla ultimo lato
+            </button>
+          )}
+          {manuale && manuale.scartoChiusura <= 0.02 && (
+            <p className="small" style={{ color: "#5be3a0" }}>✓ La figura si chiude (scarto entro 2 cm).</p>
+          )}
           {manuale && manuale.scartoChiusura > 0.05 && (
             <p className="error">
               La figura non si chiude: mancano {fmtMetri(manuale.scartoChiusura)} per tornare al punto di partenza.
@@ -333,6 +343,17 @@ export default function MappaturaStanza() {
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
+  // Unità di visualizzazione (mm, cm, m): ricordata sul dispositivo. Le misure interne restano in metri.
+  const [unita, setUnita] = useState<Unita>("m");
+  impostaUnita(unita); // prima del disegno, così tutte le quote usano l'unità scelta
+  useEffect(() => {
+    const u = localStorage.getItem("mappatura-unita");
+    if (u === "mm" || u === "cm" || u === "m") setUnita(u);
+  }, []);
+  function scegliUnita(u: Unita) {
+    setUnita(u);
+    try { localStorage.setItem("mappatura-unita", u); } catch { /* ok */ }
+  }
 
   // Carica il rilievo salvato (solo nel browser)
   useEffect(() => {
@@ -432,6 +453,14 @@ export default function MappaturaStanza() {
           </button>
         </div>
       )}
+
+      <div className="tabs" style={{ marginBottom: "1rem" }} aria-label="Unità di misura">
+        {(["mm", "cm", "m"] as Unita[]).map((u) => (
+          <button key={u} type="button" className={unita === u ? "tab attiva" : "tab"} onClick={() => scegliUnita(u)}>
+            {u}
+          </button>
+        ))}
+      </div>
 
       {msg && <p className="error" style={{ marginBottom: "1rem" }}>{msg}</p>}
 

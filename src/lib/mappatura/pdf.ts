@@ -28,7 +28,7 @@ export async function esportaPdf(
   // Riquadro del disegno: 180 x 170 mm sotto il titolo
   const X0 = 15;
   const Y0 = 35;
-  const p = costruisciPiantina(punti, 180, 170, 22, 6);
+  const p = costruisciPiantina(punti, 180, 170, 0.06, 6);
 
   doc.setFillColor(232, 240, 255);
   doc.setDrawColor(37, 99, 235);

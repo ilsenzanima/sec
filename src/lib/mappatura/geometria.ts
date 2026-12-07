@@ -29,8 +29,27 @@ export function area(punti: Punto[]): number {
 }
 
 // Formati per il testo: "3,25 m" e "12,40 m²" (virgola all'italiana)
-export function fmtMetri(v: number): string {
+// Unità di visualizzazione scelta dall'utente (le misure interne restano sempre in metri)
+export type Unita = "mm" | "cm" | "m";
+let unitaCorrente: Unita = "m";
+export function impostaUnita(u: Unita) {
+  unitaCorrente = u;
+}
+export function unitaAttuale(): Unita {
+  return unitaCorrente;
+}
+
+// Una lunghezza in metri scritta nell'unità scelta: "3,25 m", "325 cm", "3250 mm"
+export function fmtMetri(v: number, u: Unita = unitaCorrente): string {
+  if (u === "mm") return `${Math.round(v * 1000)} mm`;
+  if (u === "cm") return `${Math.round(v * 100)} cm`;
   return `${v.toFixed(2).replace(".", ",")} m`;
+}
+
+// Per i materiali si arrotonda sempre PER ECCESSO (meglio un pezzo in più che uno in meno)
+export function arrotondaEccesso(v: number, u: Unita = unitaCorrente): number {
+  const f = u === "mm" ? 1000 : u === "cm" ? 100 : 100; // in metri: al centimetro
+  return Math.ceil(v * f - 1e-9) / f;
 }
 export function fmtMq(v: number): string {
   return `${v.toFixed(2).replace(".", ",")} m²`;
@@ -76,24 +95,36 @@ export type Piantina = {
   scala: number; // unità di disegno per metro
 };
 
-// Adatta la stanza al riquadro largo×alto (con margine) e calcola le quote.
+// Adatta la stanza al riquadro largo×alto e calcola le quote.
+// 1) ruota la stanza in modo che il primo lato sia dritto (orizzontale)
+// 2) la porta nel quadrante positivo (angolo in alto a sinistra a 0,0)
+// 3) la scala nel riquadro lasciando un margine (frazione, es. 0.06 = 6%)
+// "rotFissa" (radianti) blocca la rotazione, utile mentre si trascina un angolo.
 export function costruisciPiantina(
   punti: Punto[],
   largo: number,
   alto: number,
   margine: number,
   distanzaQuota: number,
-): Piantina {
-  const xs = punti.map((p) => p.x);
-  const ys = punti.map((p) => p.y);
+  rotFissa?: number,
+): Piantina & { rot: number } {
+  const marg = margine < 1 ? margine * Math.min(largo, alto) : margine;
+  const rot =
+    rotFissa ??
+    (punti.length > 1 ? -Math.atan2(punti[1].y - punti[0].y, punti[1].x - punti[0].x) : 0);
+  const c = Math.cos(rot);
+  const sn = Math.sin(rot);
+  const ruotati = punti.map((p) => ({ x: p.x * c - p.y * sn, y: p.x * sn + p.y * c }));
+  const xs = ruotati.map((p) => p.x);
+  const ys = ruotati.map((p) => p.y);
   const minX = Math.min(...xs);
   const minY = Math.min(...ys);
   const w = Math.max(Math.max(...xs) - minX, 0.01);
   const h = Math.max(Math.max(...ys) - minY, 0.01);
-  const scala = Math.min((largo - 2 * margine) / w, (alto - 2 * margine) / h);
+  const scala = Math.min((largo - 2 * marg) / w, (alto - 2 * marg) / h);
   const offX = (largo - w * scala) / 2;
   const offY = (alto - h * scala) / 2;
-  const pts = punti.map((p) => ({
+  const pts = ruotati.map((p) => ({
     x: offX + (p.x - minX) * scala,
     y: offY + (p.y - minY) * scala,
   }));
@@ -117,7 +148,7 @@ export function costruisciPiantina(
     let angolo = (Math.atan2(dy, dx) * 180) / Math.PI;
     // testo sempre leggibile (mai a testa in giù)
     if (angolo > 90) angolo -= 180;
-    if (angolo < -90) angolo += 180;
+    if (angolo <= -90) angolo += 180;
     return {
       lunghezza: distanza(punti[i], punti[(i + 1) % punti.length]),
       testo: {
@@ -128,7 +159,7 @@ export function costruisciPiantina(
     };
   });
 
-  return { punti: pts, lati, area: area(punti), perimetro: perimetro(punti), scala };
+  return { punti: pts, lati, area: area(punti), perimetro: perimetro(punti), scala, rot };
 }
 
 // Porte e finestre: stanno SU un lato senza spezzarlo.

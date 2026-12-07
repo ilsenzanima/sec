@@ -24,7 +24,9 @@ export default function Piantina({
 }) {
   const L = 600;
   const A = 460;
-  const p = costruisciPiantina(punti, L, A, 70, 18);
+  // Durante il trascinamento la rotazione resta bloccata, così la stanza non "gira" sotto il dito
+  const [drag, setDrag] = useState<{ i: number; px: Punto[]; metri: Punto[]; scala: number; rot: number } | null>(null);
+  const p = costruisciPiantina(punti, L, A, 0.06, 18, drag?.rot);
   const centro = {
     x: p.punti.reduce((s, q) => s + q.x, 0) / p.punti.length,
     y: p.punti.reduce((s, q) => s + q.y, 0) / p.punti.length,
@@ -33,12 +35,11 @@ export default function Piantina({
   const sig = sigle(aperture);
   const svgRef = useRef<SVGSVGElement>(null);
   // Durante il trascinamento si usa lo stato di partenza come riferimento (così il calcolo non "scappa")
-  const [drag, setDrag] = useState<{ i: number; px: Punto[]; metri: Punto[]; scala: number } | null>(null);
 
   function inizia(i: number, e: React.PointerEvent) {
     if (!onSposta || !(p.scala > 0)) return;
     svgRef.current?.setPointerCapture(e.pointerId);
-    setDrag({ i, px: p.punti.map((q) => ({ ...q })), metri: punti.map((q) => ({ ...q })), scala: p.scala });
+    setDrag({ i, px: p.punti.map((q) => ({ ...q })), metri: punti.map((q) => ({ ...q })), scala: p.scala, rot: p.rot });
   }
   function muovi(e: React.PointerEvent) {
     const svg = svgRef.current;
@@ -49,9 +50,14 @@ export default function Piantina({
     const m = svg.getScreenCTM()?.inverse();
     if (!m) return;
     const q = pt.matrixTransform(m);
+    // lo spostamento sullo schermo va riportato nel riferimento originale (rotazione inversa)
+    const dx = (q.x - drag.px[drag.i].x) / drag.scala;
+    const dy = (q.y - drag.px[drag.i].y) / drag.scala;
+    const c = Math.cos(drag.rot);
+    const sn = Math.sin(drag.rot);
     onSposta(drag.i, {
-      x: drag.metri[drag.i].x + (q.x - drag.px[drag.i].x) / drag.scala,
-      y: drag.metri[drag.i].y + (q.y - drag.px[drag.i].y) / drag.scala,
+      x: drag.metri[drag.i].x + dx * c + dy * sn,
+      y: drag.metri[drag.i].y - dx * sn + dy * c,
     });
   }
 
