@@ -34,9 +34,11 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const isLoginPage = request.nextUrl.pathname === "/login";
+  // Le route di "Accedi con Magazzino" devono funzionare senza essere già loggati
+  const isAuthMagazzino = request.nextUrl.pathname.startsWith("/auth/magazzino");
 
   // Non loggato e non sulla pagina di login -> vai al login
-  if (!user && !isLoginPage) {
+  if (!user && !isLoginPage && !isAuthMagazzino) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
