@@ -44,7 +44,7 @@ function Numero({ etichetta, valore, onCambia, suffisso }: { etichetta: string; 
   );
 }
 
-export type EsitoLinea = { lunghezza: string; spessore: string; mostra: boolean; lato: "fuori" | "dentro" };
+export type EsitoLinea = { lunghezza: string; spessore: string; mostra: boolean; lato: "fuori" | "dentro"; allineamento: "centro" | "interno" | "esterno" };
 
 // "Modifica linea": lunghezza, spessore, mostra quota, da che parte
 export function ModaleLinea({
@@ -77,6 +77,10 @@ export function ModaleLinea({
     >
       <Numero etichetta="Lunghezza" valore={v.lunghezza} suffisso={unita} onCambia={(lunghezza) => setV({ ...v, lunghezza })} />
       <Numero etichetta="Spessore" valore={v.spessore} suffisso="cm" onCambia={(spessore) => setV({ ...v, spessore })} />
+      <div className="ed-riga-scelta">
+        <span>Lo spessore sta</span>
+        <Scelta valore={v.allineamento} opzioni={[["centro", "Centrato"], ["interno", "Dentro"], ["esterno", "Fuori"]]} onCambia={(allineamento) => setV({ ...v, allineamento })} />
+      </div>
       <label className="ed-spunta">
         <input type="checkbox" checked={v.mostra} onChange={(e) => setV({ ...v, mostra: e.target.checked })} />
         Mostra la quota di questo muro
@@ -89,7 +93,16 @@ export function ModaleLinea({
   );
 }
 
-export type EsitoApertura = { tipo: TipoApertura; a: string; larghezza: string; b: string; altezza: string; ultimo: "a" | "b" };
+export type EsitoApertura = {
+  tipo: TipoApertura;
+  a: string;
+  larghezza: string;
+  b: string;
+  altezza: string;
+  ultimo: "a" | "b";
+  cerniera: "sinistra" | "destra";
+  verso: "interno" | "esterno";
+};
 
 // Porta / finestra / foro: distanze dai due angoli del muro, larghezza e altezza
 export function ModaleApertura({
@@ -134,6 +147,19 @@ export function ModaleApertura({
         opzioni={[["porta", "Porta"], ["finestra", "Finestra"], ["passaggio", "Foro"]]}
         onCambia={(tipo) => setV({ ...v, tipo })}
       />
+      {v.tipo === "porta" && (
+        <>
+          <div className="ed-riga-scelta">
+            <span>Cerniera a</span>
+            <Scelta valore={v.cerniera} opzioni={[["sinistra", "Sinistra"], ["destra", "Destra"]]} onCambia={(cerniera) => setV({ ...v, cerniera })} />
+          </div>
+          <div className="ed-riga-scelta">
+            <span>Si apre verso</span>
+            <Scelta valore={v.verso} opzioni={[["interno", "Dentro la stanza"], ["esterno", "Fuori"]]} onCambia={(verso) => setV({ ...v, verso })} />
+          </div>
+          <p className="ed-nota">Sinistra e destra si vedono stando dentro la stanza, di fronte al muro.</p>
+        </>
+      )}
       <Numero etichetta={`Dall'angolo ${angoloA}`} valore={v.a} suffisso={unita} onCambia={(a) => setV({ ...v, a, ultimo: "a" })} />
       <Numero etichetta="Larghezza" valore={v.larghezza} suffisso={unita} onCambia={(larghezza) => setV({ ...v, larghezza })} />
       <Numero etichetta={`Dall'angolo ${angoloB}`} valore={v.b} suffisso={unita} onCambia={(b) => setV({ ...v, b, ultimo: "b" })} />

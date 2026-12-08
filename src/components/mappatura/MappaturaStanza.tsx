@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MisuraAR from "./MisuraAR";
-import Piantina from "./Piantina";
 import CorreggiPiantina from "./CorreggiPiantina";
 import ApertureEditor from "./ApertureEditor";
 import EditorPianta from "./EditorPianta";
@@ -269,25 +268,6 @@ function Cattura({
 // ---- Passi 2-3: misure da verificare + porte e finestre ----
 type ApplicaFn = (fn: (p: Progetto) => Progetto, chiave?: string) => void;
 
-// Spessore di un muro in cm; si conferma uscendo dal campo (o con Invio)
-function SpessoreMuro({ valoreM, onCambia }: { valoreM: number; onCambia: (m: number) => void }) {
-  const cm = Math.round(valoreM * 1000) / 10;
-  return (
-    <input
-      key={cm}
-      inputMode="decimal"
-      defaultValue={String(cm).replace(".", ",")}
-      aria-label="Spessore del muro in cm"
-      onBlur={(e) => {
-        const v = num(e.target.value) / 100;
-        if (v > 0 && v <= 1 && Math.abs(v - valoreM) > 1e-9) onCambia(v);
-        else e.target.value = String(cm).replace(".", ",");
-      }}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-    />
-  );
-}
-
 function EditorStanza({
   s,
   prog,
@@ -310,115 +290,38 @@ function EditorStanza({
   }, [focus]);
   const n = s.punti.length;
   const verificati = s.stati.filter((x) => x === "verificata").length;
-  const modificata = s.punti.some((p, i) => p.x !== s.originali[i]?.x || p.y !== s.originali[i]?.y);
-  const spessori = s.muri.map((id) => spessoreDi(prog, id));
 
   function cambiaPunti(pts: Punto[], ver: number[], inv: number[] = []) {
     onProg((p) => cambiaPuntiProg(p, s.id, pts, ver, inv));
   }
 
   return (
-    <div className="card stack" style={{ marginTop: "1rem" }}>
-      <label>
-        Nome della stanza
-        <input value={s.nome} onChange={(e) => onChange({ ...s, nome: e.target.value }, "t:nome")} placeholder="Es. Soggiorno" />
-      </label>
+    <div className="stack">
       {s.dubbi.length > 0 && (
         <p className="error">
           {s.dubbi.length === 1 ? "Un angolo è stato preso" : `${s.dubbi.length} angoli sono stati presi`} con tracciamento
-          ridotto (in arancione sul disegno): potrebbero essere fuori posto. Trascinali nella posizione giusta o correggi le misure sotto.
+          ridotto: potrebbero essere fuori posto. Sistemali sul disegno o correggi le misure qui sotto.
         </p>
       )}
-      <Piantina
-        punti={s.punti}
-        dubbi={s.dubbi}
-        aperture={[...s.aperture, ...apertureDaVicini(prog, s.id)]}
-        nome={s.nome}
-        stati={s.stati}
-        spessori={spessori}
-        onInizio={onInizio}
-        onFine={() => onProg((p) => normalizzaMuri(p), "drag")}
-        onSposta={(i, nuovo) => onProg((p) => spostaPuntoProg(p, s.id, i, nuovo), "drag")}
-        onApertura={(id, centro) =>
-          onProg((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? riagganciaApertura(r, id, centro) : r)) }), "drag")
-        }
-      />
-      <p className="small" style={{ margin: 0 }}>
-        <span style={{ color: "#5be3a0" }}>━ verificata</span> (misurata col metro) ·{" "}
-        <span style={{ color: "#8f7df5" }}>┅ abbozzata</span> (a occhio) — <strong>{verificati} di {n}</strong> lati verificati.
-        {s.aperture.length > 0 && " Porte e finestre si possono trascinare sul disegno: restano attaccate al muro più vicino."}
-      </p>
       <CorreggiPiantina
         punti={s.punti}
         stati={s.stati}
-        modificata={modificata}
+        verificati={verificati}
         onChange={cambiaPunti}
         onStato={(lato, stato) => onChange({ ...s, stati: s.stati.map((x, i) => (i === lato ? stato : x)) })}
-        onRipristina={() =>
-          onProg((p) =>
-            cambiaPuntiProg(
-              p,
-              s.id,
-              s.originali,
-              [],
-              s.punti.map((_, i) => i),
-            ),
-          )
-        }
       />
-      <details className="stack">
-        <summary>Pareti curve: dividi un lato in due</summary>
-        <div className="stack" style={{ marginTop: ".75rem" }}>
-          <p className="muted small">
-            Una parete curva si approssima a tratti dritti. Dividi un lato a metà con un nuovo angolo, poi trascinalo sul
-            disegno nella posizione giusta. Ripeti quanto serve.
-          </p>
-          {s.punti.map((_, i) => (
-            <div key={i} className="riga-lato">
-              <span style={{ flex: 1 }}>
-                Lato {i + 1} ({fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % n]))})
-              </span>
-              <button type="button" className="secondary piccolo" onClick={() => onProg((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))}>
-                Dividi
-              </button>
-            </div>
-          ))}
-        </div>
-      </details>
-      <details className="stack">
-        <summary>Spessore dei muri</summary>
-        <div className="stack" style={{ marginTop: ".75rem" }}>
-          <p className="muted small">
-            Lo spessore (in cm) si vede nel disegno. Un muro in comune con un&apos;altra stanza ha lo stesso spessore per entrambe.
-            I calcoli dei materiali non cambiano.
-          </p>
-          {s.punti.map((_, i) => {
-            const altra = stanzaCondivisa(prog, s.id, i);
-            return (
-              <div key={i} className="riga-lato">
-                <span style={{ flex: 1 }} className="small">
-                  Lato {i + 1}
-                  {altra ? ` · condiviso con «${altra.nome.trim() || "Senza nome"}»` : ""}
-                </span>
-                <div style={{ width: "6rem" }}>
-                  <SpessoreMuro valoreM={spessori[i]} onCambia={(m) => onProg((p) => impostaSpessore(p, s.muri[i], m), "t:spessore")} />
-                </div>
-                <span className="small">cm</span>
-              </div>
-            );
-          })}
-        </div>
-      </details>
       <div ref={rifAperture}>
         <ApertureEditor key={focus ?? "x"} aperto={focus === "aperture"} punti={s.punti} aperture={s.aperture} onChange={(items) => onChange({ ...s, aperture: items })} />
       </div>
-      <p>
-        <strong>Area:</strong> {fmtMq(area(s.punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(s.punti))}
-      </p>
-      {n === 4 && <ControlloDiagonali punti={s.punti} />}
-      <button type="button" onClick={() => esportaPdf(s.punti, s.nome, s.metodo, s.aperture)}>
-        Scarica PDF di questa stanza
-      </button>
+      <div className="card stack">
+        <p style={{ margin: 0 }}>
+          <strong>Area:</strong> {fmtMq(area(s.punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(s.punti))}
+        </p>
+        {n === 4 && <ControlloDiagonali punti={s.punti} />}
+        <button type="button" onClick={() => esportaPdf(s.punti, s.nome, s.metodo, s.aperture)}>
+          Scarica PDF di questa stanza
+        </button>
+      </div>
     </div>
   );
 }
@@ -442,7 +345,8 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
-  const [attacca, setAttacca] = useState<{ stanza: string; lato: number } | null>(null); // la prossima stanza rilevata va accanto a questo muro
+  // la prossima stanza rilevata va accanto a questo muro (un ref: il rilievo AR si ricorda la funzione del momento in cui parte)
+  const attaccaRef = useRef<{ stanza: string; lato: number } | null>(null);
   const [editor, setEditor] = useState(true);
   // la realtà aumentata si può avviare subito (app Android o WebXR del browser)?
   const [arOk, setArOk] = useState(false);
@@ -647,13 +551,13 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   }
 
   function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[]) {
-    const s = creaStanza(nome.trim() || `Stanza ${prog.stanze.length + 1}`, punti, metodo, dubbi);
-    const att = attacca;
+    const s = creaStanza(nome.trim() || `Stanza ${progRef.current.stanze.length + 1}`, punti, metodo, dubbi);
+    const att = attaccaRef.current;
     applica((p) => {
       const q = aggiungiStanza(p, s);
       return (att && posizionaAccanto(q, s.id, att)) || q;
     });
-    setAttacca(null);
+    attaccaRef.current = null;
     setNuova(false);
     setMsg(null);
     setEditor(true);
@@ -817,7 +721,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           unita={unita}
           onUnita={scegliUnita}
           onRileva={(att) => {
-            setAttacca(att ?? null);
+            attaccaRef.current = att ?? null;
             // con l'AR disponibile la fotocamera parte subito (il tocco appena fatto è il permesso dell'utente); altrimenti pagina di rilievo
             const avvia = document.querySelector<HTMLButtonElement>(".ar-host > button");
             if (arOk && avvia) avvia.click();
@@ -904,7 +808,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           key={prog.stanze.length}
           nomeIniziale=""
           onForma={nuovaForma}
-          onAnnulla={() => { setNuova(false); setAttacca(null); setEditor(true); }}
+          onAnnulla={() => { setNuova(false); attaccaRef.current = null; setEditor(true); }}
         />
       ) : (
         corrente && (

@@ -23,7 +23,10 @@ export type Stanza = {
 };
 
 // Un muro con il suo spessore (metri). I muri stanno nel progetto, i lati delle stanze li richiamano per id.
-export type Muro = { id: string; spessore: number };
+// "allineamento": dove sta lo spessore rispetto alla linea dei punti: centrato (predefinito), tutto verso l'interno o tutto verso
+// l'esterno della PRIMA stanza che usa il muro (solo disegno: aree e materiali non cambiano).
+export type AllineamentoMuro = "centro" | "interno" | "esterno";
+export type Muro = { id: string; spessore: number; allineamento?: AllineamentoMuro };
 
 export const VERSIONE_PROGETTO = 2;
 export const SPESSORE_MURO = 0.1; // m, predefinito (tramezzo)
@@ -146,6 +149,25 @@ export function spessoreDi(p: Progetto, idMuro: string): number {
   return p.muri.find((m) => m.id === idMuro)?.spessore ?? SPESSORE_MURO;
 }
 
+// Nuovo muro con le stesse caratteristiche (spessore e allineamento) di un altro
+export function muroCopia(p: Progetto, daId: string, nuovoIdMuro: string): Muro {
+  const m = p.muri.find((x) => x.id === daId);
+  return { id: nuovoIdMuro, spessore: m?.spessore ?? SPESSORE_MURO, ...(m?.allineamento ? { allineamento: m.allineamento } : {}) };
+}
+
+export function allineamentoDi(p: Progetto, idMuro: string): AllineamentoMuro {
+  return p.muri.find((m) => m.id === idMuro)?.allineamento ?? "centro";
+}
+
+export function impostaAllineamento(p: Progetto, idMuro: string, allineamento: AllineamentoMuro): Progetto {
+  const esiste = p.muri.some((m) => m.id === idMuro);
+  const nuovo = allineamento === "centro" ? undefined : allineamento;
+  const muri = esiste
+    ? p.muri.map((m) => (m.id === idMuro ? { id: m.id, spessore: m.spessore, ...(nuovo ? { allineamento: nuovo } : {}) } : m))
+    : [...p.muri, { id: idMuro, spessore: SPESSORE_MURO, ...(nuovo ? { allineamento: nuovo } : {}) }];
+  return { ...p, muri };
+}
+
 // Cambia lo spessore di un muro (se è condiviso cambia per entrambe le stanze)
 export function impostaSpessore(p: Progetto, idMuro: string, spessore: number): Progetto {
   if (!(spessore > 0) || spessore > 1) return p;
@@ -229,7 +251,7 @@ export function dividiLatoProg(p: Progetto, stanzaId: string, i: number, d?: num
   return {
     ...p,
     stanze: p.stanze.map((r) => (r.id === stanzaId ? nuova : r)),
-    muri: [...p.muri, { id: nuova.muri[i + 1], spessore: spessoreDi(p, s.muri[i]) }],
+    muri: [...p.muri, muroCopia(p, s.muri[i], nuova.muri[i + 1])],
   };
 }
 
@@ -298,7 +320,7 @@ export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): P
     if (!rif) visti.set(id, l);
     else if (rif.s === l.s || !coincidono(rif, l, tol)) {
       const nuovo = nuovoId();
-      p = { ...conMuro(p, l.s, l.i, nuovo), muri: [...p.muri, { id: nuovo, spessore: spessoreDi(p, id) }] };
+      p = { ...conMuro(p, l.s, l.i, nuovo), muri: [...p.muri, muroCopia(p, id, nuovo)] };
     }
   }
 
@@ -466,10 +488,11 @@ export function leggiProgetto(testo: string): Progetto | null {
     }
 
     // muri conosciuti (versione 2)
-    const noti = new Map<string, number>();
+    const noti = new Map<string, { spessore: number; allineamento?: AllineamentoMuro }>();
     if (Array.isArray(d.muri)) {
       for (const m of d.muri as Partial<Muro>[]) {
-        if (m && typeof m.id === "string" && m.id && num(m.spessore) && m.spessore > 0 && m.spessore <= 1) noti.set(m.id, m.spessore);
+        if (m && typeof m.id === "string" && m.id && num(m.spessore) && m.spessore > 0 && m.spessore <= 1)
+          noti.set(m.id, { spessore: m.spessore, ...(m.allineamento === "interno" || m.allineamento === "esterno" ? { allineamento: m.allineamento } : {}) });
       }
     }
 
@@ -486,7 +509,7 @@ export function leggiProgetto(testo: string): Progetto | null {
       for (const id of s.muri) {
         if (presenti.has(id)) continue;
         presenti.add(id);
-        muri.push({ id, spessore: noti.get(id) ?? SPESSORE_MURO });
+        muri.push({ id, spessore: noti.get(id)?.spessore ?? SPESSORE_MURO, ...(noti.get(id)?.allineamento ? { allineamento: noti.get(id)!.allineamento } : {}) });
       }
     }
     const corrente = stanze.some((s) => s.id === d.corrente) ? (d.corrente as string) : (stanze[0]?.id ?? null);

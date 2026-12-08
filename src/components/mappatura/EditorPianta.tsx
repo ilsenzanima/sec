@@ -13,7 +13,9 @@ import {
   type OpzioniAggancio,
 } from "@/lib/mappatura/aggancio";
 import {
+  allineamentoDi,
   dividiLatoProg,
+  impostaAllineamento,
   impostaSpessore,
   normalizzaMuri,
   riagganciaApertura,
@@ -224,6 +226,26 @@ export default function EditorPianta({
     const k = Math.min(Math.max(Math.min((w - 48) / bw, (h - 230) / bh), K_MIN), 200);
     setVista({ cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, k });
   }, [setVista]);
+
+  // Con il pannello della stanza aperto, la stanza si vede nella parte alta dello schermo (il pannello sta in basso)
+  const centraStanza = useCallback(
+    (id: string) => {
+      const s = progRef.current.stanze.find((r) => r.id === id);
+      const { w, h } = dimRef.current;
+      if (!s || !w) return;
+      const pts = puntiMondo(s);
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const bw = Math.max(Math.max(...xs) - Math.min(...xs), 0.5);
+      const bh = Math.max(Math.max(...ys) - Math.min(...ys), 0.5);
+      const alto = h * 0.4; // parte libera sopra il pannello
+      const k = Math.min(Math.max(Math.min((w - 90) / bw, (alto - 150) / bh), K_MIN), 200);
+      const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+      const yBersaglio = (alto + 56) / 2;
+      setVista({ k, cx: mid.x, cy: mid.y - (yBersaglio - h / 2) / k });
+    },
+    [setVista],
+  );
 
   // Prima misura: adatta la vista al disegno
   const adattato = useRef(false);
@@ -542,6 +564,14 @@ export default function EditorPianta({
             : null
           : sel;
 
+  // scegliendo un'altra stanza dal menu a tendina del pannello, anche il disegno la mostra
+  useEffect(() => {
+    if (sezione !== "stanza" || !prog.corrente) return;
+    if (selRef.current?.s !== prog.corrente) setSel({ t: "stanza", s: prog.corrente });
+    centraStanza(prog.corrente);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sezione, prog.corrente, dim.w]);
+
   function elimina() {
     const s = selRef.current;
     if (!s) return;
@@ -634,6 +664,21 @@ export default function EditorPianta({
     const a = r?.s.aperture.find((x) => x.id === selValida.id);
     return r && a ? { s: r.s, a, w: r.w, sgn: r.sgn } : null;
   })();
+  // spessore dalla parte scelta: lo spostamento (in pixel) è lo stesso per le stanze che condividono il muro
+  const spostaMuro = new Map<string, Punto>();
+  for (const { s, w, sgn } of stanzeS) {
+    w.forEach((q, i) => {
+      const id = s.muri[i];
+      if (spostaMuro.has(id)) return;
+      const al = allineamentoDi(prog, id);
+      const r = w[(i + 1) % w.length];
+      const lungPx = distanza(q, r) || 1;
+      if (al === "centro") return void spostaMuro.set(id, { x: 0, y: 0 });
+      const nIn = interno((r.x - q.x) / lungPx, (r.y - q.y) / lungPx, sgn);
+      const d = (Math.max(4, spessoreDi(prog, id) * v.k) / 2) * (al === "interno" ? 1 : -1);
+      spostaMuro.set(id, { x: nIn.x * d, y: nIn.y * d });
+    });
+  }
   // porte, finestre e fori di ogni muro (in pixel): servono a lasciare il vuoto nel muro, anche per la stanza accanto
   const varchi = new Map<string, [Punto, Punto][]>();
   for (const { s, w } of stanzeS) {
@@ -714,9 +759,7 @@ export default function EditorPianta({
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
-          <Ib icona="🚪" nome="Porta" onClick={() => aggiungiCostruzione("porta")} />
-          <Ib icona="🪟" nome="Finestra" onClick={() => aggiungiCostruzione("finestra")} />
-          <Ib icona="🕳" nome="Foro" onClick={() => aggiungiCostruzione("passaggio")} />
+          <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
           <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))} />
         </>
@@ -789,7 +832,7 @@ export default function EditorPianta({
               }
               if (da < 1) pezzi.push([da, 1]);
               return (
-                <g key={i}>
+                <g key={i} transform={`translate(${spostaMuro.get(idMuro)?.x ?? 0} ${spostaMuro.get(idMuro)?.y ?? 0})`}>
                   {evid && <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={VERDE} strokeWidth={sp + 9} strokeLinecap="round" opacity={0.85} />}
                   {pezzi.map(([a, b], j) => {
                     // agli estremi del muro il tratto si allunga di mezzo spessore (angoli pieni)
@@ -840,17 +883,26 @@ export default function EditorPianta({
                 const evid = selValida?.t === "apertura" && selValida.s === s.id && selValida.id === a.id;
                 const colore = a.tipo === "porta" ? "#ffb454" : a.tipo === "passaggio" ? "#c78bff" : "#5ce1e6";
                 return (
-                  <g key={a.id}>
+                  <g key={a.id} transform={`translate(${spostaMuro.get(s.muri[a.lato])?.x ?? 0} ${spostaMuro.get(s.muri[a.lato])?.y ?? 0})`}>
                     {evid && <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={VERDE} strokeWidth={spMuro + 12} strokeLinecap="round" opacity={0.85} />}
                     {/* stipiti: il muro si ferma ai due lati dell'apertura */}
                     <line x1={x0 - n.x * (spMuro / 2)} y1={y0 - n.y * (spMuro / 2)} x2={x0 + n.x * (spMuro / 2)} y2={y0 + n.y * (spMuro / 2)} stroke={MURO} strokeWidth={2} />
                     <line x1={x1 - n.x * (spMuro / 2)} y1={y1 - n.y * (spMuro / 2)} x2={x1 + n.x * (spMuro / 2)} y2={y1 + n.y * (spMuro / 2)} stroke={MURO} strokeWidth={2} />
-                    {a.tipo === "porta" && (
-                      <>
-                        <line x1={x0} y1={y0} x2={x0 + n.x * ww} y2={y0 + n.y * ww} stroke={colore} strokeWidth={Math.max(3, spMuro * 0.6)} strokeLinecap="butt" />
-                        <path d={`M ${x1} ${y1} A ${ww} ${ww} 0 0 ${n.x * uy - n.y * ux > 0 ? 0 : 1} ${x0 + n.x * ww} ${y0 + n.y * ww}`} fill="none" stroke={colore} strokeWidth={1.5} strokeDasharray="4 3" />
-                      </>
-                    )}
+                    {a.tipo === "porta" && (() => {
+                      // cerniera (sinistra/destra guardando il muro da dentro) e verso di apertura
+                      const cerniereAllInizio = ((a.cerniera ?? "sinistra") === "sinistra") === (sgn > 0);
+                      const d = (a.verso ?? "interno") === "interno" ? n : { x: -n.x, y: -n.y };
+                      const H = cerniereAllInizio ? { x: x0, y: y0 } : { x: x1, y: y1 };
+                      const F = cerniereAllInizio ? { x: x1, y: y1 } : { x: x0, y: y0 };
+                      const tip = { x: H.x + d.x * ww, y: H.y + d.y * ww };
+                      const sweep = (F.x - H.x) * (tip.y - H.y) - (F.y - H.y) * (tip.x - H.x) > 0 ? 1 : 0;
+                      return (
+                        <>
+                          <line x1={H.x} y1={H.y} x2={tip.x} y2={tip.y} stroke={colore} strokeWidth={Math.max(3, spMuro * 0.6)} strokeLinecap="butt" />
+                          <path d={`M ${F.x} ${F.y} A ${ww} ${ww} 0 0 ${sweep} ${tip.x} ${tip.y}`} fill="none" stroke={colore} strokeWidth={1.5} strokeDasharray="4 3" />
+                        </>
+                      );
+                    })()}
                     {a.tipo === "finestra" && (
                       <>
                         <line x1={x0 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y1={y0 + n.y * (Math.max(spMuro, 9) / 2 - 1)} x2={x1 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y2={y1 + n.y * (Math.max(spMuro, 9) / 2 - 1)} stroke={colore} strokeWidth={1.8} />
@@ -1140,11 +1192,16 @@ export default function EditorPianta({
         const idMuro = s.muri[i];
         const lun = distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]);
         const lato = latoQuota[idMuro] ?? "fuori";
+        // l'allineamento è memorizzato rispetto alla PRIMA stanza che usa il muro: per l'altra stanza dentro e fuori si scambiano
+        const proprietaria = prog.stanze.find((x) => x.muri.includes(idMuro));
+        const invertiAl = !!proprietaria && proprietaria.id !== s.id;
+        const scambia = (a: "centro" | "interno" | "esterno") => (a === "interno" ? "esterno" : a === "esterno" ? "interno" : a);
         const ini: EsitoLinea = {
           lunghezza: aTesto(lun),
           spessore: String(Math.round(spessoreDi(prog, idMuro) * 1000) / 10).replace(".", ","),
           mostra: lato !== "nascosta",
           lato: lato === "dentro" ? "dentro" : "fuori",
+          allineamento: invertiAl ? scambia(allineamentoDi(prog, idMuro)) : allineamentoDi(prog, idMuro),
         };
         return (
           <ModaleLinea
@@ -1156,6 +1213,8 @@ export default function EditorPianta({
               if (L > 0 && Math.abs(L - lun) > 1e-6) onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
               const sp = parseFloat(e.spessore.replace(",", ".")) / 100;
               if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessore(p, idMuro, sp), "t:spessore");
+              const al = invertiAl ? scambia(e.allineamento) : e.allineamento;
+              if (al !== allineamentoDi(prog, idMuro)) onApplica((p) => impostaAllineamento(p, idMuro, al));
               setLatoQuota((m) => ({ ...m, [idMuro]: e.mostra ? e.lato : "nascosta" }));
               setModale(null);
             }}
@@ -1175,6 +1234,8 @@ export default function EditorPianta({
           b: aTesto(Math.max(lun - ap.posizione - ap.larghezza, 0)),
           altezza: ap.altezza ? aTesto(ap.altezza) : "",
           ultimo: "a",
+          cerniera: ap.cerniera ?? "sinistra",
+          verso: ap.verso ?? "interno",
         };
         return (
           <ModaleApertura
@@ -1201,6 +1262,7 @@ export default function EditorPianta({
                   larghezza,
                   posizione: Math.min(Math.max(pos, 0), Math.max(lun - larghezza, 0)),
                   altezza: h > 0 ? h : undefined,
+                  ...(e.tipo === "porta" ? { cerniera: e.cerniera, verso: e.verso } : {}),
                 })),
               );
               setModale(null);
@@ -1220,6 +1282,7 @@ export default function EditorPianta({
       {/* Pannello a schermo intero: misure della stanza, riepilogo, salvataggio (senza uscire dall'editor) */}
       {sezione && (
         <div className="ed-pannello">
+          <div className="ed-sheet">
           <div className="ed-pannello-top">
             <button type="button" className="ed-ic" onClick={() => { setSezione(null); setFocus(undefined); }} aria-label="Torna al disegno">
               ←
@@ -1227,6 +1290,7 @@ export default function EditorPianta({
             <strong>{sezione === "stanza" ? "Stanza" : sezione === "riepilogo" ? "Riepilogo del rilievo" : "Salvataggio"}</strong>
           </div>
           <div className="ed-pannello-corpo">{renderPannello(sezione, focus)}</div>
+          </div>
         </div>
       )}
     </div>

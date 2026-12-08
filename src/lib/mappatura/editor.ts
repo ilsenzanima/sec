@@ -11,7 +11,7 @@ import {
   normalizzaMuri,
   nuovoId,
   puntiMondo,
-  spessoreDi,
+  muroCopia,
   type Progetto,
   type Stanza,
 } from "./progetto";
@@ -59,14 +59,28 @@ export function posizionaAccanto(prog: Progetto, nuovaId: string, attacca: { sta
   const b = w[(attacca.lato + 1) % w.length];
   const L = distanza(a, b);
   if (!(L > 0.05)) return null;
+  // Quale lato della nuova stanza va sul muro: il primo, a meno che un altro non abbia una lunghezza molto più vicina
+  // a quella del muro (stanza rilevata con la fotocamera: l'utente di solito parte da un muro qualsiasi)
+  const n = nuova.punti.length;
+  const lung = (j: number) => distanza(nuova.punti[j], nuova.punti[(j + 1) % n]);
+  let j = 0;
+  if (Math.abs(lung(0) - L) > 0.05) {
+    for (let k = 1; k < n; k++) if (Math.abs(lung(k) - L) < Math.abs(lung(j) - L) - 0.05) j = k;
+  }
+  const P0 = nuova.punti[j];
+  const P1 = nuova.punti[(j + 1) % n];
+
   // le stanze vicine si percorrono in versi opposti sul muro in comune: per una stanza che gira "in senso orario"
   // l'interno resta a destra del cammino; se la nuova gira al contrario si parte dall'altro estremo
   let [da, verso] = segnoGiro(w) > 0 ? [b, a] : [a, b];
   if (segnoGiro(nuova.punti) < 0) [da, verso] = [verso, da];
   const u = { x: (verso.x - da.x) / L, y: (verso.y - da.y) / L };
-  const sfasa = (L - distanza(nuova.punti[0], nuova.punti[1])) / 2;
-  const origine = { x: da.x + u.x * sfasa, y: da.y + u.y * sfasa };
-  const rotazione = Math.atan2(u.y, u.x);
+  const sfasa = (L - lung(j)) / 2;
+  const inizio = { x: da.x + u.x * sfasa, y: da.y + u.y * sfasa };
+  // la rotazione porta la direzione locale del lato (P0 → P1) sulla direzione del muro; poi P0 va sul punto di partenza
+  const rotazione = Math.atan2(u.y, u.x) - Math.atan2(P1.y - P0.y, P1.x - P0.x);
+  const r0 = aMondo({ origine: { x: 0, y: 0 }, rotazione }, P0);
+  const origine = { x: inizio.x - r0.x, y: inizio.y - r0.y };
   return normalizzaMuri({ ...prog, stanze: prog.stanze.map((x) => (x.id === nuovaId ? { ...x, origine, rotazione } : x)), corrente: nuovaId });
 }
 
@@ -119,7 +133,7 @@ export function duplicaStanza(p: Progetto, stanzaId: string): Progetto {
   return {
     ...p,
     stanze: [...p.stanze, copia],
-    muri: [...p.muri, ...muri.map((id, i) => ({ id, spessore: spessoreDi(p, s.muri[i]) }))],
+    muri: [...p.muri, ...muri.map((id, i) => muroCopia(p, s.muri[i], id))],
     corrente: copia.id,
   };
 }
