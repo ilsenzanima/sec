@@ -182,6 +182,9 @@ export default function EditorPianta({
   const [piazza, setPiazza] = useState<null | TipoApertura>(null);
   const [impostazioni, setImpostazioni] = useState(false);
   const [aggancio, setAggancio] = useState(true);
+  // quote dei lati: spente / solo stanza scelta / tutte; e per ogni muro da che parte (valgono solo in questa sessione)
+  const [modoQuote, setModoQuote] = useState<"spento" | "selezionato" | "tutto">("selezionato");
+  const [latoQuota, setLatoQuota] = useState<Record<string, "fuori" | "dentro" | "nascosta">>({});
   const [griglia, setGriglia] = useState(0);
   const [guida, setGuida] = useState<Guida>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
@@ -683,6 +686,21 @@ export default function EditorPianta({
     const a = r?.s.aperture.find((x) => x.id === selValida.id);
     return r && a ? { s: r.s, a, w: r.w, sgn: r.sgn } : null;
   })();
+  // porte, finestre e fori di ogni muro (in pixel): servono a lasciare il vuoto nel muro, anche per la stanza accanto
+  const varchi = new Map<string, [Punto, Punto][]>();
+  for (const { s, w } of stanzeS) {
+    for (const a of s.aperture) {
+      const P = w[a.lato];
+      const Q = w[(a.lato + 1) % w.length];
+      if (!P || !Q) continue;
+      const [t0, t1] = trattoApertura(a, distanza(s.punti[a.lato], s.punti[(a.lato + 1) % w.length]));
+      if (t1 <= t0) continue;
+      const id = s.muri[a.lato];
+      const lista = varchi.get(id) ?? [];
+      lista.push([{ x: P.x + (Q.x - P.x) * t0, y: P.y + (Q.y - P.y) * t0 }, { x: P.x + (Q.x - P.x) * t1, y: P.y + (Q.y - P.y) * t1 }]);
+      varchi.set(id, lista);
+    }
+  }
   const vuoto = prog.stanze.length === 0;
   const spessoreSel = selValida?.t === "lato" && stanzaSel ? spessoreDi(prog, stanzaSel.muri[selValida.i]) : 0;
 
@@ -775,6 +793,14 @@ export default function EditorPianta({
             suffisso="cm"
             onCambia={(t) => { const x = parseFloat(t.replace(",", ".")) / 100; if (x > 0 && x <= 1) onApplica((p) => impostaSpessore(p, s.muri[i], x), "t:spessore"); }}
           />
+          <button
+            type="button"
+            className="ed-b"
+            title="Da che parte scrivere la quota di questo muro"
+            onClick={() => setLatoQuota((m) => ({ ...m, [s.muri[i]]: (m[s.muri[i]] ?? "fuori") === "fuori" ? "dentro" : (m[s.muri[i]] ?? "fuori") === "dentro" ? "nascosta" : "fuori" }))}
+          >
+            Quota: {(latoQuota[s.muri[i]] ?? "fuori") === "nascosta" ? "nascosta" : (latoQuota[s.muri[i]] ?? "fuori")}
+          </button>
           <button type="button" className="ed-b" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))}>
             + Angolo a metà
           </button>
@@ -847,30 +873,60 @@ export default function EditorPianta({
         aria-label="Pianta: trascina per spostare la vista, pizzica per ingrandire, tocca un angolo o un muro per selezionarlo"
       >
         <rect width={W} height={H} fill={SFONDO} />
-        <path d={grigliaPath.minori} stroke="#141c3a" strokeWidth={1} fill="none" />
-        <path d={grigliaPath.metri} stroke="#222d57" strokeWidth={1} fill="none" />
+        <path d={grigliaPath.minori} stroke="#0f1630" strokeWidth={1} fill="none" />
+        <path d={grigliaPath.metri} stroke="#19224a" strokeWidth={1} fill="none" />
 
         {/* 1) pavimenti */}
         {stanzeS.map(({ s, w, scelta }) => (
           <polygon key={`f${s.id}`} points={w.map((q) => `${q.x},${q.y}`).join(" ")} fill={scelta ? FLOOR_SEL : FLOOR} />
         ))}
 
-        {/* 2) muri (spessore in scala, linea sottile al centro come nella pagina misure) e stato dei lati */}
-        {stanzeS.map(({ s, w, sel_ }) => (
+        {/* 2) muri pieni, in scala: dove c'è una porta, una finestra o un foro il muro è interrotto (vuoto tra due tratti) */}
+        {stanzeS.map(({ s, w }) => (
           <g key={`m${s.id}`} style={{ pointerEvents: "none" }}>
             {w.map((q, i) => {
               const r = w[(i + 1) % w.length];
               const idMuro = s.muri[i];
-              const condiviso = prog.stanze.some((x) => x.id !== s.id && x.muri.includes(idMuro));
               const sp = Math.max(4, spessoreDi(prog, idMuro) * v.k);
               const evid = selValida?.t === "lato" && selValida.s === s.id && selValida.i === i;
-              const ok = s.stati[i] === "verificata";
+              const lungPx = distanza(q, r) || 1;
+              const ux = (r.x - q.x) / lungPx;
+              const uy = (r.y - q.y) / lungPx;
+              // intervalli (0..1 sul muro) occupati dalle aperture di QUALSIASI stanza che usa questo muro
+              const vuoti = (varchi.get(idMuro) ?? [])
+                .map(([a, b]) => {
+                  const t = (p: Punto) => ((p.x - q.x) * ux + (p.y - q.y) * uy) / lungPx;
+                  return [Math.min(Math.max(Math.min(t(a), t(b)), 0), 1), Math.min(Math.max(Math.max(t(a), t(b)), 0), 1)] as [number, number];
+                })
+                .filter(([a, b]) => b > a)
+                .sort((x, y) => x[0] - y[0]);
+              const pezzi: [number, number][] = [];
+              let da = 0;
+              for (const [a, b] of vuoti) {
+                if (a > da) pezzi.push([da, a]);
+                da = Math.max(da, b);
+              }
+              if (da < 1) pezzi.push([da, 1]);
               return (
                 <g key={i}>
                   {evid && <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={VERDE} strokeWidth={sp + 9} strokeLinecap="round" opacity={0.85} />}
-                  <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={condiviso ? "#a99cff" : MURO} strokeWidth={sp} strokeLinecap="square" />
-                  <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={SFONDO} strokeWidth={1.5} opacity={0.55} />
-                  {sel_ && <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={ok ? VERDE : "#8f7df5"} strokeWidth={ok ? 3 : 2.5} strokeDasharray={ok ? undefined : "7 6"} strokeLinecap="round" opacity={0.9} />}
+                  {pezzi.map(([a, b], j) => {
+                    // agli estremi del muro il tratto si allunga di mezzo spessore (angoli pieni)
+                    const e0 = a === 0 ? sp / 2 : 0;
+                    const e1 = b === 1 ? sp / 2 : 0;
+                    return (
+                      <line
+                        key={j}
+                        x1={q.x + (r.x - q.x) * a - ux * e0}
+                        y1={q.y + (r.y - q.y) * a - uy * e0}
+                        x2={q.x + (r.x - q.x) * b + ux * e1}
+                        y2={q.y + (r.y - q.y) * b + uy * e1}
+                        stroke={MURO}
+                        strokeWidth={sp}
+                        strokeLinecap="butt"
+                      />
+                    );
+                  })}
                 </g>
               );
             })}
@@ -905,19 +961,22 @@ export default function EditorPianta({
                 return (
                   <g key={a.id}>
                     {evid && <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={VERDE} strokeWidth={spMuro + 12} strokeLinecap="round" opacity={0.85} />}
-                    {/* apertura nel muro */}
-                    <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={scelta ? FLOOR_SEL : FLOOR} strokeWidth={Math.max(11, spMuro + 2)} />
+                    {/* stipiti: il muro si ferma ai due lati dell'apertura */}
+                    <line x1={x0 - n.x * (spMuro / 2)} y1={y0 - n.y * (spMuro / 2)} x2={x0 + n.x * (spMuro / 2)} y2={y0 + n.y * (spMuro / 2)} stroke={MURO} strokeWidth={2} />
+                    <line x1={x1 - n.x * (spMuro / 2)} y1={y1 - n.y * (spMuro / 2)} x2={x1 + n.x * (spMuro / 2)} y2={y1 + n.y * (spMuro / 2)} stroke={MURO} strokeWidth={2} />
                     {a.tipo === "porta" && (
                       <>
-                        <line x1={x0} y1={y0} x2={x0 + n.x * ww} y2={y0 + n.y * ww} stroke={colore} strokeWidth={3} strokeLinecap="round" />
+                        <line x1={x0} y1={y0} x2={x0 + n.x * ww} y2={y0 + n.y * ww} stroke={colore} strokeWidth={Math.max(3, spMuro * 0.6)} strokeLinecap="butt" />
                         <path d={`M ${x1} ${y1} A ${ww} ${ww} 0 0 ${n.x * uy - n.y * ux > 0 ? 0 : 1} ${x0 + n.x * ww} ${y0 + n.y * ww}`} fill="none" stroke={colore} strokeWidth={1.5} strokeDasharray="4 3" />
                       </>
                     )}
                     {a.tipo === "finestra" && (
                       <>
-                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={9} />
-                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={scelta ? FLOOR_SEL : FLOOR} strokeWidth={5} />
+                        <line x1={x0 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y1={y0 + n.y * (Math.max(spMuro, 9) / 2 - 1)} x2={x1 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y2={y1 + n.y * (Math.max(spMuro, 9) / 2 - 1)} stroke={colore} strokeWidth={1.8} />
+                        <line x1={x0 - n.x * (Math.max(spMuro, 9) / 2 - 1)} y1={y0 - n.y * (Math.max(spMuro, 9) / 2 - 1)} x2={x1 - n.x * (Math.max(spMuro, 9) / 2 - 1)} y2={y1 - n.y * (Math.max(spMuro, 9) / 2 - 1)} stroke={colore} strokeWidth={1.8} />
                         <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1.5} />
+                        <line x1={x0 - n.x * (Math.max(spMuro, 9) / 2)} y1={y0 - n.y * (Math.max(spMuro, 9) / 2)} x2={x0 + n.x * (Math.max(spMuro, 9) / 2)} y2={y0 + n.y * (Math.max(spMuro, 9) / 2)} stroke={colore} strokeWidth={1.8} />
+                        <line x1={x1 - n.x * (Math.max(spMuro, 9) / 2)} y1={y1 - n.y * (Math.max(spMuro, 9) / 2)} x2={x1 + n.x * (Math.max(spMuro, 9) / 2)} y2={y1 + n.y * (Math.max(spMuro, 9) / 2)} stroke={colore} strokeWidth={1.8} />
                       </>
                     )}
                     {a.tipo === "passaggio" && (
@@ -948,29 +1007,54 @@ export default function EditorPianta({
             <text x={centro.x} y={centro.y + 12} textAnchor="middle" dominantBaseline="middle" fontSize={17} fontWeight={600} fill="#e9ecfa">
               {fmtMq(area(s.punti))}
             </text>
-            {/* quote dei lati della stanza scelta */}
-            {sel_ &&
-              w.map((q, i) => {
-                const r = w[(i + 1) % w.length];
-                const lungPx = distanza(q, r);
-                if (lungPx < 44) return null;
-                const mx = (q.x + r.x) / 2;
-                const my = (q.y + r.y) / 2;
-                const nIn = interno((r.x - q.x) / lungPx, (r.y - q.y) / lungPx, sgn);
-                const off = Math.max(4, spessoreDi(prog, s.muri[i]) * v.k) / 2 + 13;
-                let ang = (Math.atan2(r.y - q.y, r.x - q.x) * 180) / Math.PI;
-                if (ang > 90 || ang <= -90) ang += 180;
-                const tx = mx - nIn.x * off;
-                const ty = my - nIn.y * off;
-                const evid = selValida?.t === "lato" && selValida.i === i;
-                const ok = s.stati[i] === "verificata";
-                return (
-                  <text key={`q${i}`} x={tx} y={ty} transform={`rotate(${ang} ${tx} ${ty})`} textAnchor="middle" dominantBaseline="middle" fontSize={13} fontWeight={evid ? 700 : 500} fill={evid ? VERDE : ok ? VERDE : "#9aa4c7"} stroke={SFONDO} strokeWidth={3} paintOrder="stroke">
-                    {fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]))}
-                    {ok ? " ✓" : ""}
-                  </text>
-                );
-              })}
+            {/* quote dei lati: linea di quota con tacche e etichetta bianca (Spento / Selezionato / Tutto) */}
+            {w.map((q, i) => {
+              const r = w[(i + 1) % w.length];
+              const idMuro = s.muri[i];
+              const evid = selValida?.t === "lato" && selValida.s === s.id && selValida.i === i;
+              const lato = latoQuota[idMuro] ?? "fuori";
+              const condivisoConPrima = prog.stanze.findIndex((x) => x.id !== s.id && x.muri.includes(idMuro)) >= 0 && prog.stanze.findIndex((x) => x.muri.includes(idMuro)) !== prog.stanze.findIndex((x) => x.id === s.id);
+              const visibile = evid || (lato !== "nascosta" && (modoQuote === "tutto" ? !condivisoConPrima : modoQuote === "selezionato" ? sel_ : false));
+              if (!visibile) return null;
+              const lungPx = distanza(q, r);
+              if (lungPx < 36) return null;
+              const ux = (r.x - q.x) / lungPx;
+              const uy = (r.y - q.y) / lungPx;
+              const nIn = interno(ux, uy, sgn);
+              const nn = lato === "dentro" ? nIn : { x: -nIn.x, y: -nIn.y };
+              const sp = Math.max(4, spessoreDi(prog, idMuro) * v.k);
+              const off = sp / 2 + 20;
+              const A = { x: q.x + nn.x * off, y: q.y + nn.y * off };
+              const B = { x: r.x + nn.x * off, y: r.y + nn.y * off };
+              const M = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+              const testo = `${fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]))}${evid ? " ✎" : ""}`;
+              const lw = testo.length * 7.2 + 16;
+              let ang = (Math.atan2(r.y - q.y, r.x - q.x) * 180) / Math.PI;
+              if (ang > 90 || ang <= -90) ang += 180;
+              const grigio = "#8791b8";
+              const tick = (P: Punto) => {
+                const dx = ((ux + nn.x) / Math.SQRT2) * 4.5;
+                const dy = ((uy + nn.y) / Math.SQRT2) * 4.5;
+                return <line x1={P.x - dx} y1={P.y - dy} x2={P.x + dx} y2={P.y + dy} stroke={grigio} strokeWidth={1.3} />;
+              };
+              return (
+                <g key={`q${i}`}>
+                  <line x1={q.x + nn.x * (sp / 2 + 3)} y1={q.y + nn.y * (sp / 2 + 3)} x2={A.x + nn.x * 5} y2={A.y + nn.y * 5} stroke={grigio} strokeWidth={1} />
+                  <line x1={r.x + nn.x * (sp / 2 + 3)} y1={r.y + nn.y * (sp / 2 + 3)} x2={B.x + nn.x * 5} y2={B.y + nn.y * 5} stroke={grigio} strokeWidth={1} />
+                  <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={evid ? VERDE : grigio} strokeWidth={evid ? 1.8 : 1.2} />
+                  {tick(A)}
+                  {tick(B)}
+                  {lungPx > lw + 10 && (
+                    <g transform={`rotate(${ang} ${M.x} ${M.y})`}>
+                      <rect x={M.x - lw / 2} y={M.y - 11} width={lw} height={22} rx={11} fill={evid ? "#e3fbee" : "#f4f6ff"} stroke={evid ? VERDE : "#aeb6d6"} strokeWidth={evid ? 2 : 1} />
+                      <text x={M.x} y={M.y + 0.5} textAnchor="middle" dominantBaseline="middle" fontSize={12.5} fontWeight={600} fill={evid ? "#0d6b45" : "#1b2140"}>
+                        {testo}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
             {/* numeri degli angoli e maniglie */}
             {sel_ &&
               w.map((q, i) => {
@@ -1098,6 +1182,20 @@ export default function EditorPianta({
               <option value={0.5}>50 cm</option>
             </select>
           </label>
+          <div className="ed-riga">
+            Quote
+            {(
+              [
+                ["spento", "Spento"],
+                ["selezionato", "Scelta"],
+                ["tutto", "Tutto"],
+              ] as const
+            ).map(([m, nome]) => (
+              <button key={m} type="button" className={modoQuote === m ? "ed-b ed-on" : "ed-b"} onClick={() => setModoQuote(m)}>
+                {nome}
+              </button>
+            ))}
+          </div>
           <div className="ed-riga">
             Unità
             {(["mm", "cm", "m"] as Unita[]).map((u) => (
