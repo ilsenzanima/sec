@@ -147,13 +147,11 @@ export function ModaleStanza({
   nome,
   onNome,
   onRuota,
-  onMisure,
   onChiudi,
 }: {
   nome: string;
   onNome: (n: string) => void;
   onRuota: (gradi: number) => void;
-  onMisure: () => void;
   onChiudi: () => void;
 }) {
   return (
@@ -182,9 +180,6 @@ export function ModaleStanza({
           <button type="button" onClick={() => onRuota(1)}>+1°</button>
         </div>
       </div>
-      <button type="button" className="ed-b" onClick={onMisure}>
-        Misure, porte e finestre di questa stanza…
-      </button>
     </Scheda>
   );
 }

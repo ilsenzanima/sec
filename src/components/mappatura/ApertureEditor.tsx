@@ -11,10 +11,12 @@ export default function ApertureEditor({
   punti,
   aperture,
   onChange,
+  aperto = false,
 }: {
   punti: Punto[];
   aperture: Apertura[];
   onChange: (a: Apertura[]) => void;
+  aperto?: boolean;
 }) {
   const n = punti.length;
   const lato = (i: number) => distanza(punti[i], punti[(i + 1) % n]);
@@ -45,7 +47,7 @@ export default function ApertureEditor({
   }
 
   return (
-    <details className="stack">
+    <details className="stack" open={aperto || undefined}>
       <summary>Porte e finestre{aperture.length ? ` (${aperture.length})` : ""}</summary>
       <div className="stack" style={{ marginTop: ".75rem" }}>
         <p className="muted small">

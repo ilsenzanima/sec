@@ -121,7 +121,7 @@ export default function EditorPianta({
   unita: Unita;
   onUnita: (u: Unita) => void;
   onRileva: (attaccaA?: { stanza: string; lato: number }) => void; // apre il rilievo AR/misure esistente (la stanza nasce accanto al muro, se indicato)
-  renderPannello: (sezione: Sezione) => React.ReactNode; // misure della stanza, riepilogo, salvataggio: restano dentro l'editor
+  renderPannello: (sezione: Sezione, focus?: "misure" | "aperture") => React.ReactNode; // misure della stanza, riepilogo, salvataggio: restano dentro l'editor
 }) {
   const radice = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -139,6 +139,7 @@ export default function EditorPianta({
   const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [sezione, setSezione] = useState<Sezione | null>(null);
+  const [focus, setFocus] = useState<"misure" | "aperture" | undefined>(undefined);
   const [impostazioni, setImpostazioni] = useState(false);
   const [aggancio, setAggancio] = useState(true);
   // quote dei lati: spente / solo stanza scelta / tutte; e per ogni muro da che parte (valgono solo in questa sessione)
@@ -685,6 +686,8 @@ export default function EditorPianta({
             <small>{fmtMq(area(s.punti))}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("stanza")} />
+          <Ib icona="📐" nome="Misure" onClick={() => { setFocus("misure"); setSezione("stanza"); }} />
+          <Ib icona="🚪" nome="Porte e finestre" onClick={() => { setFocus("aperture"); setSezione("stanza"); }} />
           <Ib icona="⧉" nome="Duplica" onClick={() => onApplica((p) => duplicaStanza(p, s.id))} />
           <Ib icona="🗑" nome="Elimina" peric onClick={() => setConfermaElimina(true)} />
         </>
@@ -1045,7 +1048,7 @@ export default function EditorPianta({
       {menu && (
         <div className="ed-menu" role="menu">
           <button type="button" onClick={() => apriForme(null)}>＋ Aggiungi stanza</button>
-          <button type="button" onClick={() => { setSezione("stanza"); setMenu(false); }}>🏠 Stanza: misure, porte, PDF</button>
+          <button type="button" onClick={() => { setFocus(undefined); setSezione("stanza"); setMenu(false); }}>🏠 Stanza: misure, porte, PDF</button>
           <button type="button" onClick={() => { setSezione("riepilogo"); setMenu(false); }}>📋 Riepilogo del rilievo</button>
           <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
           <button type="button" onClick={() => { setImpostazioni(true); setMenu(false); }}>⚙ Aggancio, griglia, quote, unità</button>
@@ -1210,10 +1213,6 @@ export default function EditorPianta({
           nome={stanzaSel.nome}
           onNome={(nome) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? { ...r, nome } : r)) }), "t:nome")}
           onRuota={(g) => onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
-          onMisure={() => {
-            setModale(null);
-            setSezione("stanza");
-          }}
           onChiudi={() => setModale(null)}
         />
       )}
@@ -1222,12 +1221,12 @@ export default function EditorPianta({
       {sezione && (
         <div className="ed-pannello">
           <div className="ed-pannello-top">
-            <button type="button" className="ed-ic" onClick={() => setSezione(null)} aria-label="Torna al disegno">
+            <button type="button" className="ed-ic" onClick={() => { setSezione(null); setFocus(undefined); }} aria-label="Torna al disegno">
               ←
             </button>
             <strong>{sezione === "stanza" ? "Stanza" : sezione === "riepilogo" ? "Riepilogo del rilievo" : "Salvataggio"}</strong>
           </div>
-          <div className="ed-pannello-corpo">{renderPannello(sezione)}</div>
+          <div className="ed-pannello-corpo">{renderPannello(sezione, focus)}</div>
         </div>
       )}
     </div>

@@ -294,13 +294,20 @@ function EditorStanza({
   onChange,
   onProg,
   onInizio,
+  focus,
 }: {
   s: Stanza;
   prog: Progetto;
   onChange: (s: Stanza, chiave?: string) => void;
   onProg: ApplicaFn;
   onInizio: () => void;
+  focus?: "misure" | "aperture";
 }) {
+  // dal menu della stanza: "Porte e finestre" apre direttamente quella sezione
+  const rifAperture = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus === "aperture") rifAperture.current?.scrollIntoView({ block: "start" });
+  }, [focus]);
   const n = s.punti.length;
   const verificati = s.stati.filter((x) => x === "verificata").length;
   const modificata = s.punti.some((p, i) => p.x !== s.originali[i]?.x || p.y !== s.originali[i]?.y);
@@ -402,7 +409,9 @@ function EditorStanza({
           })}
         </div>
       </details>
-      <ApertureEditor punti={s.punti} aperture={s.aperture} onChange={(items) => onChange({ ...s, aperture: items })} />
+      <div ref={rifAperture}>
+        <ApertureEditor key={focus ?? "x"} aperto={focus === "aperture"} punti={s.punti} aperture={s.aperture} onChange={(items) => onChange({ ...s, aperture: items })} />
+      </div>
       <p>
         <strong>Area:</strong> {fmtMq(area(s.punti))} · <strong>Perimetro:</strong> {fmtMetri(perimetro(s.punti))}
       </p>
@@ -434,7 +443,15 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
   const [attacca, setAttacca] = useState<{ stanza: string; lato: number } | null>(null); // la prossima stanza rilevata va accanto a questo muro
-  const [editor, setEditor] = useState(true); // editor a schermo intero della pianta (si apre per primo)
+  const [editor, setEditor] = useState(true);
+  // la realtà aumentata si può avviare subito (app Android o WebXR del browser)?
+  const [arOk, setArOk] = useState(false);
+  useEffect(() => {
+    isNativeArAvailable().then((nativo) => {
+      if (nativo) setArOk(true);
+      else if (window.isSecureContext && navigator.xr) navigator.xr.isSessionSupported("immersive-ar").then(setArOk).catch(() => setArOk(false));
+    });
+  }, []); // editor a schermo intero della pianta (si apre per primo)
   // Marca di tempo dell'ultimo salvataggio noto sul server (serve a riconoscere modifiche da un altro dispositivo)
   const versioneServer = useRef<string>("");
   const modificato = useRef(false); // ci sono modifiche non ancora salvate
@@ -736,7 +753,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       </div>
   );
 
-  const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio") => {
+  const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio", focus?: "misure" | "aperture") => {
     if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoJsx : <p className="muted">Nessuna stanza nel progetto.</p>;
     if (sezione === "salvataggio")
       return (
@@ -773,7 +790,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
             ))}
           </select>
         </label>
-        {corrente ? <EditorStanza s={corrente} prog={prog} onChange={aggiornaStanza} onProg={applica} onInizio={rompiGruppo} /> : <p className="muted">Aggiungi una stanza dal disegno.</p>}
+        {corrente ? <EditorStanza s={corrente} prog={prog} onChange={aggiornaStanza} onProg={applica} onInizio={rompiGruppo} focus={focus} /> : <p className="muted">Aggiungi una stanza dal disegno.</p>}
       </>
     );
   };
@@ -799,9 +816,20 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           stato={statoSalv}
           unita={unita}
           onUnita={scegliUnita}
-          onRileva={(att) => { setAttacca(att ?? null); setEditor(false); setNuova(true); }}
+          onRileva={(att) => {
+            setAttacca(att ?? null);
+            // con l'AR disponibile la fotocamera parte subito (il tocco appena fatto è il permesso dell'utente); altrimenti pagina di rilievo
+            const avvia = document.querySelector<HTMLButtonElement>(".ar-host > button");
+            if (arOk && avvia) avvia.click();
+            else { setEditor(false); setNuova(true); }
+          }}
           renderPannello={pannelloEditor}
         />
+      )}
+      {caricato && editor && (
+        <div className="ar-host">
+          <MisuraAR onFine={(pts, d) => nuovaForma("", pts, "realtà aumentata", d ?? [])} />
+        </div>
       )}
       {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}
       {caricato && (
