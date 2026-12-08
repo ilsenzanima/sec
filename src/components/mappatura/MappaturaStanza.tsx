@@ -15,6 +15,7 @@ import {
   perimetro,
   puntiDaLati,
   distanza,
+  type Apertura,
   type Punto,
 } from "@/lib/mappatura/geometria";
 import {
@@ -128,7 +129,7 @@ function Cattura({
   onAnnulla,
 }: {
   nomeIniziale: string;
-  onForma: (nome: string, punti: Punto[], metodo: string, dubbi: number[]) => void;
+  onForma: (nome: string, punti: Punto[], metodo: string, dubbi: number[], aperture?: Apertura[]) => void;
   onAnnulla?: () => void;
 }) {
   const supporto = useSupportoAR();
@@ -201,7 +202,7 @@ function Cattura({
                 Precisione indicativa: circa 1-3 cm in buone condizioni (luce buona, superfici non lisce),
                 ma può essere peggiore. Per le misure importanti ricontrolla con il metro.
               </p>
-              <MisuraAR onFine={(pts, d) => onForma(nome, pts, "realtà aumentata", d ?? [])} />
+              <MisuraAR onFine={(pts, d, ap) => onForma(nome, pts, "realtà aumentata", d ?? [], ap)} />
             </>
           )}
         </div>
@@ -550,8 +551,8 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     if (progRef.current.corrente !== id) impostaProg({ ...progRef.current, corrente: id });
   }
 
-  function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[]) {
-    const s = creaStanza(nome.trim() || `Stanza ${progRef.current.stanze.length + 1}`, punti, metodo, dubbi);
+  function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[], aperture: Apertura[] = []) {
+    const s = creaStanza(nome.trim() || `Stanza ${progRef.current.stanze.length + 1}`, punti, metodo, dubbi, aperture);
     const att = attaccaRef.current;
     applica((p) => {
       const q = aggiungiStanza(p, s);
@@ -732,7 +733,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       )}
       {caricato && editor && (
         <div className="ar-host">
-          <MisuraAR onFine={(pts, d) => nuovaForma("", pts, "realtà aumentata", d ?? [])} />
+          <MisuraAR onFine={(pts, d, ap) => nuovaForma("", pts, "realtà aumentata", d ?? [], ap)} />
         </div>
       )}
       {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}

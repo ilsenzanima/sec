@@ -51,7 +51,7 @@ export function progettoVuoto(): Progetto {
 }
 
 // Crea una stanza dalla forma rilevata: all'inizio tutte le misure sono "abbozzate"
-export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: number[] = []): Stanza {
+export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: number[] = [], aperture: Apertura[] = []): Stanza {
   const copia = punti.map((p) => ({ x: p.x, y: p.y }));
   return {
     id: nuovoId(),
@@ -59,7 +59,7 @@ export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: 
     punti: copia,
     originali: copia.map((p) => ({ ...p })),
     stati: copia.map(() => "abbozzata" as StatoLato),
-    aperture: [],
+    aperture,
     dubbi,
     metodo,
     // posa e muri veri li assegna aggiungiStanza()
