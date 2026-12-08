@@ -337,3 +337,7 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 /* Rilievo AR lanciato dall'editor: il pulsante è nascosto (lo preme l'editor), si vede solo un eventuale errore */
 .ar-host > button { display: none; }
 .ar-host > .error { position: fixed; z-index: 300; left: 1rem; right: 1rem; bottom: calc(env(safe-area-inset-bottom) + 90px); }
+
+/* Pulsante "Accedi con Magazzino" nella pagina di login (è un link, ha l'aspetto di un bottone secondario) */
+.btn-magazzino { display: block; text-align: center; padding: .75rem 1rem; border-radius: 10px; background: var(--surf2); color: var(--testo); text-decoration: none; font-weight: 600; }
+.btn-magazzino:hover { background: #2b3460; }
