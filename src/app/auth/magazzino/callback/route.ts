@@ -12,14 +12,16 @@ import {
 // scopriamo chi è l'utente e apriamo una sessione normale su WebCAD.
 export async function GET(request: NextRequest) {
   const origin = request.nextUrl.origin;
-  const errore = (motivo: string) => {
+  // Scrive nei log di Vercel DOVE si è fermato l'accesso (mai segreti, token o codici)
+  const errore = (motivo: string, passo = "?", dettaglio = "") => {
+    console.error(`[accedi-con-magazzino] fallito al passo "${passo}" ${dettaglio}`.trim());
     const r = NextResponse.redirect(`${origin}/login?error=${motivo}`);
     r.cookies.delete({ name: COOKIE_OAUTH, path: "/auth/magazzino" });
     return r;
   };
 
   const cfg = configMagazzino();
-  if (!cfg) return errore("magazzino_config");
+  if (!cfg) return errore("magazzino_config", "config");
 
   const params = request.nextUrl.searchParams;
   if (params.get("error")) return errore("magazzino_negato");
@@ -34,7 +36,11 @@ export async function GET(request: NextRequest) {
     salvato = null;
   }
   if (!code || !state || !salvato || salvato.state !== state) {
-    return errore("magazzino");
+    return errore(
+      "magazzino",
+      "state",
+      `(codice:${!!code} state:${!!state} cookie:${!!salvato} uguale:${salvato?.state === state})`
+    );
   }
 
   // 1) Scambio codice -> token (client confidenziale, segreto in Basic auth)
@@ -53,22 +59,25 @@ export async function GET(request: NextRequest) {
       code_verifier: salvato.verifier,
     }),
   });
-  if (!tokenRes.ok) return errore("magazzino");
+  if (!tokenRes.ok) {
+    const t = await tokenRes.text().catch(() => "");
+    return errore("magazzino", "scambio codice", `(HTTP ${tokenRes.status}) ${t.slice(0, 200)}`);
+  }
   const token = (await tokenRes.json()) as { access_token?: string };
-  if (!token.access_token) return errore("magazzino");
+  if (!token.access_token) return errore("magazzino", "scambio codice", "(manca access_token)");
 
   // 2) Chi è? (UserInfo OpenID: sub = id utente del Magazzino)
   const infoRes = await fetch(`${cfg.url}/auth/v1/oauth/userinfo`, {
     headers: { Authorization: `Bearer ${token.access_token}` },
   });
-  if (!infoRes.ok) return errore("magazzino");
+  if (!infoRes.ok) return errore("magazzino", "userinfo", `(HTTP ${infoRes.status})`);
   const info = (await infoRes.json()) as {
     sub?: string;
     email?: string;
     name?: string;
     full_name?: string;
   };
-  if (!info.sub) return errore("magazzino");
+  if (!info.sub) return errore("magazzino", "userinfo", "(manca sub)");
 
   // 3) Utente ombra in WebCAD (creato la prima volta, poi riusato)
   const admin = createAdminClient();
@@ -85,7 +94,7 @@ export async function GET(request: NextRequest) {
   });
   // "già esistente" è normale dalla seconda volta in poi
   if (erroreCrea && !/already|exists|registered/i.test(erroreCrea.message)) {
-    return errore("magazzino");
+    return errore("magazzino", "crea utente ombra", `(${erroreCrea.message})`);
   }
 
   // 4) Sessione: link magico generato dal server e consumato subito (nessuna email inviata)
@@ -94,14 +103,14 @@ export async function GET(request: NextRequest) {
     email,
   });
   const hash = link?.properties?.hashed_token;
-  if (erroreLink || !hash) return errore("magazzino");
+  if (erroreLink || !hash) return errore("magazzino", "link di sessione", `(${erroreLink?.message ?? "manca hash"})`);
 
   const supabase = await createClient();
   const { error: erroreSessione } = await supabase.auth.verifyOtp({
     type: "magiclink",
     token_hash: hash,
   });
-  if (erroreSessione) return errore("magazzino");
+  if (erroreSessione) return errore("magazzino", "apertura sessione", `(${erroreSessione.message})`);
 
   const response = NextResponse.redirect(`${origin}/`);
   response.cookies.delete({ name: COOKIE_OAUTH, path: "/auth/magazzino" });
