@@ -284,6 +284,44 @@ export function riagganciaApertura(s: Stanza, idApertura: number, centro: Punto)
   return { ...s, aperture: s.aperture.map((x) => (x.id === idApertura ? { ...x, lato: v.lato, posizione, larghezza } : x)) };
 }
 
+// ---- Pulizia: angoli doppi e "spuntoni" ----
+
+// Toglie dalla stanza l'angolo i insieme al lato che parte da lui (aperture, stati e muri seguono; quelle sul lato tolto spariscono)
+function senzaAngolo(s: Stanza, i: number): Stanza {
+  const punti = s.punti.filter((_, j) => j !== i).map((q) => ({ ...q }));
+  return {
+    ...s,
+    punti,
+    originali: punti.map((q) => ({ ...q })),
+    stati: s.stati.filter((_, j) => j !== i),
+    muri: s.muri.filter((_, j) => j !== i),
+    aperture: s.aperture.filter((a) => a.lato !== i).map((a) => (a.lato > i ? { ...a, lato: a.lato - 1 } : a)),
+    dubbi: s.dubbi.filter((d) => d !== i).map((d) => (d > i ? d - 1 : d)),
+  };
+}
+
+// Una stanza non deve avere due angoli uguali di fila (lato lungo zero) né "spuntoni" (si va avanti e si torna indietro
+// sulla stessa linea): sono doppioni che danno artefatti quando si sposta un angolo. Restano sempre almeno 3 angoli.
+export function pulisciStanza(s: Stanza, tol: number = 0.01): Stanza {
+  let r = s;
+  for (let giro = 0; giro < 100 && r.punti.length > 3; giro++) {
+    const n = r.punti.length;
+    let fatto = false;
+    for (let i = 0; i < n; i++) {
+      const succ = r.punti[(i + 1) % n];
+      const prec = r.punti[(i - 1 + n) % n];
+      if (distanza(r.punti[i], succ) <= tol || distanza(prec, succ) <= tol) {
+        // doppione o punta di spillo: si toglie l'angolo i (nel secondo caso resta un doppione, tolto al giro dopo)
+        r = senzaAngolo(r, i);
+        fatto = true;
+        break;
+      }
+    }
+    if (!fatto) break;
+  }
+  return r;
+}
+
 // ---- Muri condivisi: riconoscimento automatico ----
 
 type LatoMondo = { s: number; i: number; a: Punto; b: Punto };
@@ -310,7 +348,8 @@ function conMuro(p: Progetto, si: number, lato: number, id: string): Progetto {
 //    se uno è più lungo dell'altro viene spezzato nei punti di sovrapposizione;
 // 3) i punti dei lati condivisi vengono portati a coincidere esattamente.
 export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): Progetto {
-  let p = prog;
+  // 0) niente angoli doppi o spuntoni dentro la stessa stanza
+  let p: Progetto = { ...prog, stanze: prog.stanze.map((s) => pulisciStanza(s)) };
 
   // 1) separa i muri che non combaciano più
   const visti = new Map<string, LatoMondo>();
@@ -400,6 +439,9 @@ export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): P
     }
     if (!fatto) break;
   }
+
+  // 3b) il giunto dei lati può aver creato doppioni: ripulisci ancora
+  p = { ...p, stanze: p.stanze.map((s) => pulisciStanza(s)) };
 
   // 4) togli i muri che nessun lato richiama più
   const usati = new Set(p.stanze.flatMap((s) => s.muri));
