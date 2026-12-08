@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isNativeArAvailable, measurePoints } from "@/lib/native-ar";
-import { distanza, fmtMetri, type Punto } from "@/lib/mappatura/geometria";
+import { distanza, fmtMetri, NOME_APERTURA, type Apertura, type Punto, type TipoApertura } from "@/lib/mappatura/geometria";
+import { applicaAperture, type Marcatura } from "@/lib/mappatura/aperture-ar";
 
 // Misura con la realtà aumentata (WebXR, sessione "immersive-ar").
 // Il mirino è un puntino fisso al centro dello schermo: l'hit-test lancia un
@@ -28,7 +29,7 @@ function spiegaErrore(e: unknown): string {
 export default function MisuraAR({
   onFine,
 }: {
-  onFine: (punti: Punto[], dubbi?: number[]) => void;
+  onFine: (punti: Punto[], dubbi?: number[], aperture?: Apertura[]) => void;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const controlliRef = useRef<HTMLDivElement>(null);
@@ -37,6 +38,8 @@ export default function MisuraAR({
   const puntiRef = useRef<Punto[]>([]);
   const ultimoHitRef = useRef<Punto | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
+  // Dopo il rilievo nativo: passo facoltativo per segnare porte, finestre e fori tra i punti presi
+  const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[] } | null>(null);
   const [attivo, setAttivo] = useState(false);
   const [hud, setHud] = useState<{ punti: Punto[]; live: number | null; mirino: boolean }>({
     punti: [],
@@ -62,7 +65,7 @@ export default function MisuraAR({
     if (await isNativeArAvailable()) {
       try {
         const pts = await measurePoints(3);
-        if (pts) onFine(pts.punti, pts.dubbi);
+        if (pts) setBozza(pts);
       } catch (e) {
         setErrore(`Misura nativa non riuscita: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -174,6 +177,18 @@ export default function MisuraAR({
   })();
 
   const n = hud.punti.length;
+  if (bozza) {
+    return (
+      <SegnaAperture
+        punti={bozza.punti}
+        dubbi={bozza.dubbi}
+        onFine={(p, d, ap) => {
+          setBozza(null);
+          onFine(p, d, ap);
+        }}
+      />
+    );
+  }
   return (
     <>
       <button type="button" onClick={avvia} disabled={attivo}>
@@ -213,5 +228,101 @@ export default function MisuraAR({
         </div>
       </div>
     </>
+  );
+}
+
+// ---- Passo dopo il rilievo: segna porte, finestre e fori ----
+// Si tocca il tratto tra due punti (inizio e fine dell'apertura) e si dice cos'è. I due punti spariscono:
+// resta il muro da angolo ad angolo e l'apertura entra con distanza dall'angolo e larghezza.
+function SegnaAperture({
+  punti,
+  dubbi,
+  onFine,
+}: {
+  punti: Punto[];
+  dubbi: number[];
+  onFine: (punti: Punto[], dubbi: number[], aperture?: Apertura[]) => void;
+}) {
+  const [marc, setMarc] = useState<Marcatura[]>([]);
+  const [scelto, setScelto] = useState<number | null>(null);
+  const n = punti.length;
+
+  const esito = useMemo(() => applicaAperture(punti, dubbi, marc), [punti, dubbi, marc]);
+
+  // disegno dall'alto, adattato a 300x300
+  const xs = punti.map((p) => p.x);
+  const ys = punti.map((p) => p.y);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const w = Math.max(Math.max(...xs) - minX, 0.5);
+  const h = Math.max(Math.max(...ys) - minY, 0.5);
+  const sc = Math.min(280 / w, 280 / h);
+  const q = (p: Punto) => ({ x: 10 + (p.x - minX) * sc, y: 10 + (p.y - minY) * sc });
+  const tipoDi = (t: number) => marc.find((m) => m.tratto === t)?.tipo;
+  const colore = (t: TipoApertura | undefined) => (t === "porta" ? "#4ade80" : t === "finestra" ? "#60a5fa" : t === "passaggio" ? "#fbbf24" : "#fff");
+
+  function imposta(tipo: TipoApertura | null) {
+    if (scelto === null) return;
+    setMarc((m) => {
+      const resto = m.filter((x) => x.tratto !== scelto);
+      return tipo ? [...resto, { tratto: scelto, tipo }] : resto;
+    });
+    setScelto(null);
+  }
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "#0f1226", color: "#fff", display: "flex", flexDirection: "column", padding: "1rem", gap: ".75rem", overflowY: "auto" }}>
+      <strong style={{ fontSize: "1.1rem" }}>Segna porte, finestre e fori</strong>
+      <span className="muted small">
+        Tocca il tratto tra il punto dove inizia l&apos;apertura e quello dove finisce, poi scegli cos&apos;è. I due punti vengono tolti: resta il muro da angolo ad angolo con l&apos;apertura e le sue misure. Se non ce ne sono, premi Fine.
+      </span>
+      <svg viewBox="0 0 300 300" style={{ width: "100%", maxWidth: 420, alignSelf: "center", background: "rgba(255,255,255,.05)", borderRadius: 12, touchAction: "manipulation" }}>
+        {punti.map((p, i) => {
+          const a = q(p), b = q(punti[(i + 1) % n]);
+          const t = tipoDi(i);
+          return (
+            <g key={i} onClick={() => setScelto(i)}>
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={26} />
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={scelto === i ? "#f472b6" : colore(t)} strokeWidth={t || scelto === i ? 5 : 2.5} strokeLinecap="round" />
+            </g>
+          );
+        })}
+        {punti.map((p, i) => {
+          const a = q(p);
+          return <circle key={i} cx={a.x} cy={a.y} r={4} fill="#8f7df5" stroke="#0f1226" strokeWidth={1.5} pointerEvents="none" />;
+        })}
+      </svg>
+
+      {scelto !== null ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem" }}>
+          <span style={{ width: "100%" }}>
+            Tratto lungo {fmtMetri(distanza(punti[scelto], punti[(scelto + 1) % n]))}: cos&apos;è?
+          </span>
+          {(["porta", "finestra", "passaggio"] as TipoApertura[]).map((t) => (
+            <button key={t} type="button" onClick={() => imposta(t)}>{NOME_APERTURA[t]}</button>
+          ))}
+          <button type="button" className="secondary" onClick={() => imposta(null)}>Togli</button>
+        </div>
+      ) : (
+        <span className="muted small">
+          {marc.length ? `${marc.length} ${marc.length === 1 ? "apertura segnata" : "aperture segnate"}.` : "Nessuna apertura segnata."}
+        </span>
+      )}
+
+      {esito.aperture.map((a) => (
+        <span key={a.id} className="small">
+          {NOME_APERTURA[a.tipo]}: a {fmtMetri(a.posizione)} dall&apos;angolo, larga {fmtMetri(a.larghezza)}
+        </span>
+      ))}
+      {esito.errore && <p className="error">{esito.errore}</p>}
+
+      <div style={{ display: "flex", gap: ".75rem", marginTop: "auto" }}>
+        <button type="button" className="secondary" style={{ flex: 1 }} onClick={() => onFine(punti, dubbi)}>
+          Salta
+        </button>
+        <button type="button" style={{ flex: 1 }} disabled={!!esito.errore} onClick={() => onFine(esito.punti, esito.dubbi, esito.aperture)}>
+          Fine
+        </button>
+      </div>
+    </div>
   );
 }
