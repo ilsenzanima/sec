@@ -36,7 +36,7 @@ import {
   type StatoLato,
   type Stanza,
 } from "@/lib/mappatura/progetto";
-import { apertureDaVicini } from "@/lib/mappatura/editor";
+import { apertureDaVicini, posizionaAccanto } from "@/lib/mappatura/editor";
 import { esportaPdf } from "@/lib/mappatura/pdf";
 import { aMondo } from "@/lib/mappatura/aggancio";
 import { isNativeArAvailable } from "@/lib/native-ar";
@@ -433,6 +433,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
   const [confermaElimina, setConfermaElimina] = useState(false);
+  const [attacca, setAttacca] = useState<{ stanza: string; lato: number } | null>(null); // la prossima stanza rilevata va accanto a questo muro
   const [editor, setEditor] = useState(true); // editor a schermo intero della pianta (si apre per primo)
   // Marca di tempo dell'ultimo salvataggio noto sul server (serve a riconoscere modifiche da un altro dispositivo)
   const versioneServer = useRef<string>("");
@@ -630,7 +631,12 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
 
   function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[]) {
     const s = creaStanza(nome.trim() || `Stanza ${prog.stanze.length + 1}`, punti, metodo, dubbi);
-    applica((p) => aggiungiStanza(p, s));
+    const att = attacca;
+    applica((p) => {
+      const q = aggiungiStanza(p, s);
+      return (att && posizionaAccanto(q, s.id, att)) || q;
+    });
+    setAttacca(null);
     setNuova(false);
     setMsg(null);
     setEditor(true);
@@ -684,6 +690,94 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     setMsg(`Importate ${nuove.length} stanze.`);
   }
 
+  // Parti della pagina riusate anche nel pannello dell'editor (così non si esce dal canvas)
+  const riepilogoJsx = (
+    <>
+      {prog.stanze.length > 0 && (
+        <div className="card stack" style={{ marginTop: "1rem" }}>
+          <h2>Riepilogo rilievo</h2>
+          <div className="stack" style={{ gap: ".5rem" }}>
+            {righe.map((r) => (
+              <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
+                <span style={{ flex: 1 }}>
+                  <strong>{r.nome}</strong>
+                  <br />
+                  <span className="muted small">
+                    {fmtMq(r.area)} · perimetro {fmtMetri(r.perimetro)} · {r.verificati}/{r.lati} lati verificati
+                    {r.aperture ? ` · ${r.aperture} aperture` : ""}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <p>
+            <strong>Totale:</strong> {fmtMq(areaTotale)} in {righe.length} {righe.length === 1 ? "stanza" : "stanze"}
+          </p>
+        </div>
+      )}
+    </>
+  );
+  const salvataggioJsx = (
+      <div className="card stack" style={{ marginTop: "1rem" }}>
+        <h2>Salvataggio</h2>
+        <p className="muted small" style={{ margin: 0 }}>
+          Il progetto si salva da solo online e lo trovi sia dal sito sia dall&apos;app. Il file .json è una copia di
+          sicurezza che puoi esportare e reimportare quando vuoi.
+        </p>
+        <div className="riga-lato">
+          <button type="button" className="secondary" onClick={esporta} disabled={prog.stanze.length === 0}>
+            Esporta (file .json)
+          </button>
+          <label className="importa">
+            <span className="bottone-finto">Importa da file</span>
+            <input type="file" accept="application/json,.json" hidden onChange={(e) => { importa(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+        </div>
+      </div>
+  );
+
+  const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio") => {
+    if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoJsx : <p className="muted">Nessuna stanza nel progetto.</p>;
+    if (sezione === "salvataggio")
+      return (
+        <>
+          <label>
+            Nome del progetto
+            <input aria-label="Nome del progetto" value={nomeProg} onChange={(e) => cambiaNome(e.target.value)} onBlur={salvaNome} />
+          </label>
+          <p className="small" style={{ color: statoSalv === "salvato" ? "#5be3a0" : statoSalv === "salvo" ? undefined : "#ff7b7b" }}>
+            {statoSalv === "salvato" && "✓ Salvato online"}
+            {statoSalv === "salvo" && "Salvataggio in corso…"}
+            {statoSalv === "errore" && "Non riesco a salvare (connessione?). Riprovo alla prossima modifica: intanto usa «Esporta»."}
+            {statoSalv === "conflitto" && (
+              <>
+                Questo progetto è stato modificato da un altro dispositivo. Per non perdere nulla non ho sovrascritto.{" "}
+                <button type="button" className="piccolo" onClick={() => { primo.current = true; carica(); }}>Ricarica la versione online</button>
+              </>
+            )}
+          </p>
+          {msg && <p className="error">{msg}</p>}
+          {salvataggioJsx}
+        </>
+      );
+    return (
+      <>
+        <label>
+          Stanza
+          <select value={prog.corrente ?? ""} onChange={(e) => scegliStanza(e.target.value)} disabled={prog.stanze.length === 0}>
+            {prog.stanze.length === 0 && <option value="">Nessuna stanza</option>}
+            {prog.stanze.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.nome.trim() || "Senza nome"}
+              </option>
+            ))}
+          </select>
+        </label>
+        {corrente ? <EditorStanza s={corrente} prog={prog} onChange={aggiornaStanza} onProg={applica} onInizio={rompiGruppo} /> : <p className="muted">Aggiungi una stanza dal disegno.</p>}
+      </>
+    );
+  };
+
   const mostraCattura = nuova || (caricato && prog.stanze.length === 0 && !editor);
 
   return (
@@ -705,8 +799,8 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           stato={statoSalv}
           unita={unita}
           onUnita={scegliUnita}
-          onDettagli={() => setEditor(false)}
-          onRileva={() => { setEditor(false); setNuova(true); }}
+          onRileva={(att) => { setAttacca(att ?? null); setEditor(false); setNuova(true); }}
+          renderPannello={pannelloEditor}
         />
       )}
       {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}
@@ -782,7 +876,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           key={prog.stanze.length}
           nomeIniziale=""
           onForma={nuovaForma}
-          onAnnulla={prog.stanze.length > 0 ? () => { setNuova(false); setEditor(true); } : undefined}
+          onAnnulla={() => { setNuova(false); setAttacca(null); setEditor(true); }}
         />
       ) : (
         corrente && (
@@ -805,45 +899,9 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
         )
       )}
 
-      {prog.stanze.length > 0 && (
-        <div className="card stack" style={{ marginTop: "1rem" }}>
-          <h2>Riepilogo rilievo</h2>
-          <div className="stack" style={{ gap: ".5rem" }}>
-            {righe.map((r) => (
-              <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
-                <span style={{ flex: 1 }}>
-                  <strong>{r.nome}</strong>
-                  <br />
-                  <span className="muted small">
-                    {fmtMq(r.area)} · perimetro {fmtMetri(r.perimetro)} · {r.verificati}/{r.lati} lati verificati
-                    {r.aperture ? ` · ${r.aperture} aperture` : ""}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-          <p>
-            <strong>Totale:</strong> {fmtMq(areaTotale)} in {righe.length} {righe.length === 1 ? "stanza" : "stanze"}
-          </p>
-        </div>
-      )}
+      {riepilogoJsx}
 
-      <div className="card stack" style={{ marginTop: "1rem" }}>
-        <h2>Salvataggio</h2>
-        <p className="muted small" style={{ margin: 0 }}>
-          Il progetto si salva da solo online e lo trovi sia dal sito sia dall&apos;app. Il file .json è una copia di
-          sicurezza che puoi esportare e reimportare quando vuoi.
-        </p>
-        <div className="riga-lato">
-          <button type="button" className="secondary" onClick={esporta} disabled={prog.stanze.length === 0}>
-            Esporta (file .json)
-          </button>
-          <label className="importa">
-            <span className="bottone-finto">Importa da file</span>
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => { importa(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
-        </div>
-      </div>
+      {salvataggioJsx}
         </>
       )}
     </>

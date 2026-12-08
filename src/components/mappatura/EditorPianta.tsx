@@ -25,6 +25,7 @@ import {
   type Progetto,
   type Stanza,
 } from "@/lib/mappatura/progetto";
+import { ModaleApertura, ModaleForme, ModaleLinea, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
   aggiungiApertura,
   aggiungiForma,
@@ -91,51 +92,7 @@ function segnoGiro(w: Punto[]): number {
   return a >= 0 ? 1 : -1;
 }
 
-// Anteprima di una forma di partenza (icona)
-function Anteprima({ forma }: { forma: Forma }) {
-  const xs = forma.punti.map((p) => p.x);
-  const ys = forma.punti.map((p) => p.y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const w = Math.max(...xs) - minX;
-  const h = Math.max(...ys) - minY;
-  const f = 40 / Math.max(w, h);
-  const pts = forma.punti.map((p) => `${4 + (p.x - minX) * f + (40 - w * f) / 2},${4 + (p.y - minY) * f + (40 - h * f) / 2}`).join(" ");
-  return (
-    <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden>
-      <polygon points={pts} fill="#2a2352" stroke="#b4a8ff" strokeWidth="2.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-// Campo numerico che si conferma uscendo dal campo o con Invio
-function Campo({
-  etichetta,
-  valore,
-  suffisso,
-  onCambia,
-}: {
-  etichetta: string;
-  valore: string;
-  suffisso: string;
-  onCambia: (testo: string) => void;
-}) {
-  return (
-    <label className="ed-campo">
-      <span>{etichetta}</span>
-      <input
-        key={valore}
-        inputMode="decimal"
-        defaultValue={valore}
-        onBlur={(e) => {
-          if (e.target.value !== valore) onCambia(e.target.value);
-        }}
-        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-      />
-      <span>{suffisso}</span>
-    </label>
-  );
-}
+export type Sezione = "stanza" | "riepilogo" | "salvataggio";
 
 export default function EditorPianta({
   prog,
@@ -149,8 +106,8 @@ export default function EditorPianta({
   stato,
   unita,
   onUnita,
-  onDettagli,
   onRileva,
+  renderPannello,
 }: {
   prog: Progetto;
   onApplica: (fn: (p: Progetto) => Progetto, chiave?: string) => void;
@@ -163,8 +120,8 @@ export default function EditorPianta({
   stato: StatoSalvataggio;
   unita: Unita;
   onUnita: (u: Unita) => void;
-  onDettagli: () => void; // chiude l'editor e mostra misure, riepilogo, esporta
-  onRileva: () => void; // chiude l'editor e apre "rileva stanza" (AR / misure a mano)
+  onRileva: (attaccaA?: { stanza: string; lato: number }) => void; // apre il rilievo AR/misure esistente (la stanza nasce accanto al muro, se indicato)
+  renderPannello: (sezione: Sezione) => React.ReactNode; // misure della stanza, riepilogo, salvataggio: restano dentro l'editor
 }) {
   const radice = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -178,8 +135,10 @@ export default function EditorPianta({
 
   const [sel, setSelState] = useState<Sel>(null);
   const selRef = useRef<Sel>(null);
-  const [vassoio, setVassoio] = useState<null | "stanze" | "costruzioni" | "altro">("stanze");
-  const [piazza, setPiazza] = useState<null | TipoApertura>(null);
+  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme">(null);
+  const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [sezione, setSezione] = useState<Sezione | null>(null);
   const [impostazioni, setImpostazioni] = useState(false);
   const [aggancio, setAggancio] = useState(true);
   // quote dei lati: spente / solo stanza scelta / tutte; e per ogni muro da che parte (valgono solo in questa sessione)
@@ -193,8 +152,9 @@ export default function EditorPianta({
   const gesto = useRef<Gesto>({ tipo: "nessuno" });
   const aggRef = useRef({ aggancio, griglia });
   aggRef.current = { aggancio, griglia };
-  const piazzaRef = useRef(piazza);
-  piazzaRef.current = piazza;
+  // con una finestra aperta i tasti (Canc, Esc) non toccano il disegno
+  const bloccoRef = useRef(false);
+  bloccoRef.current = modale !== null || sezione !== null;
 
   const setVista = useCallback((v: Vista) => {
     vistaRef.current = v;
@@ -289,7 +249,7 @@ export default function EditorPianta({
     const el = radice.current;
     if (!el) return;
     function rotella(e: WheelEvent) {
-      if ((e.target as HTMLElement).closest(".ed-vassoio, .ed-ctx, .ed-top")) return;
+      if ((e.target as HTMLElement).closest(".ed-ctx, .ed-top, .ed-pannello, .ed-modale, .ed-menu")) return;
       e.preventDefault();
       const r = el!.getBoundingClientRect();
       const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
@@ -463,27 +423,11 @@ export default function EditorPianta({
     setGuida(null);
   }
 
-  // ---- Tocco: selezionare / mettere una porta ----
-  function tocco(target: Sel, x: number, y: number) {
-    const tipoNuovo = piazzaRef.current;
-    if (tipoNuovo) {
-      const t = colpisci(x, y, true);
-      if (t && t.t === "lato") {
-        const s = progRef.current.stanze.find((r) => r.id === t.s);
-        if (s) {
-          const v = latoVicinoMondo(s, toW(x, y));
-          const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-          onApplica((p) => aggiungiApertura(p, s.id, t.i, tipoNuovo, v.t));
-          onSeleziona(s.id);
-          setSel({ t: "apertura", s: s.id, id });
-          setPiazza(null);
-        }
-      }
-      return;
-    }
+  // ---- Tocco: selezionare ----
+  function tocco(target: Sel) {
     setSel(target);
+    setMenu(false);
     if (target) onSeleziona(target.s);
-    if (target) setVassoio(null);
   }
 
   // ---- Gesti sul canvas ----
@@ -501,6 +445,7 @@ export default function EditorPianta({
       /* ok */
     }
     setImpostazioni(false);
+    setMenu(false);
     if (ptrs.current.size >= 2) {
       // due dita: zoom (e pan) sul disegno; un'eventuale modifica in corso si conclude
       if (gesto.current.tipo === "modifica") fineModifica();
@@ -509,7 +454,7 @@ export default function EditorPianta({
       gesto.current = { tipo: "pinch", d0: Math.max(distanza(a, b), 1), k0: vistaRef.current.k, w0: toW(mid.x, mid.y) };
       return;
     }
-    gesto.current = { tipo: "attesa", pid: e.pointerId, x0: p.x, y0: p.y, target: colpisci(p.x, p.y, !!piazzaRef.current) };
+    gesto.current = { tipo: "attesa", pid: e.pointerId, x0: p.x, y0: p.y, target: colpisci(p.x, p.y) };
   }
 
   function muovi(e: React.PointerEvent) {
@@ -529,7 +474,7 @@ export default function EditorPianta({
       const t = g.target;
       const s = selRef.current;
       const uguale = !!t && !!s && JSON.stringify(t) === JSON.stringify(s);
-      if (uguale && !piazzaRef.current) {
+      if (uguale) {
         const m = avviaModifica(t!, p.x, p.y);
         if (m) {
           gesto.current = { tipo: "modifica", pid: e.pointerId, m };
@@ -553,7 +498,7 @@ export default function EditorPianta({
     const p = pos(e);
     ptrs.current.delete(e.pointerId);
     const g = gesto.current;
-    if (g.tipo === "attesa" && g.pid === e.pointerId && e.type === "pointerup") tocco(g.target, p.x, p.y);
+    if (g.tipo === "attesa" && g.pid === e.pointerId && e.type === "pointerup") tocco(g.target);
     else if (g.tipo === "modifica" && g.pid === e.pointerId) fineModifica();
     if (ptrs.current.size === 0) gesto.current = { tipo: "nessuno" };
     else if (g.tipo === "pinch") {
@@ -568,9 +513,9 @@ export default function EditorPianta({
     function tasto(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+      if (bloccoRef.current) return;
       if (e.key === "Escape") {
         setSel(null);
-        setPiazza(null);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         elimina();
       }
@@ -614,30 +559,32 @@ export default function EditorPianta({
   function aggiungiFormaQui(f: Forma) {
     const v = vistaRef.current;
     const nuovo = prog.stanze.length + 1;
-    onApplica((p) => aggiungiForma(p, f, { x: v.cx, y: v.cy }, selValida?.t === "lato" ? { stanza: selValida.s, lato: selValida.i } : undefined));
+    const att = formeAttacca;
+    onApplica((p) => aggiungiForma(p, f, { x: v.cx, y: v.cy }, att ?? undefined));
     // la stanza appena aggiunta è la "corrente": la si seleziona dopo il rendering
     setTimeout(() => {
       const ultima = progRef.current.stanze[progRef.current.stanze.length - 1];
       if (ultima && progRef.current.stanze.length === nuovo) setSel({ t: "stanza", s: ultima.id });
     }, 0);
-    setVassoio(null);
+    setModale(null);
+    setFormeAttacca(null);
   }
 
-  function scegliCostruzione(tipo: TipoApertura) {
-    if (selValida?.t === "lato") {
-      const s = prog.stanze.find((r) => r.id === selValida.s);
-      if (s) {
-        const lun = distanza(s.punti[selValida.i], s.punti[(selValida.i + 1) % s.punti.length]);
-        const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-        onApplica((p) => aggiungiApertura(p, s.id, selValida.i, tipo, lun / 2));
-        setSel({ t: "apertura", s: s.id, id });
-        setVassoio(null);
-        return;
-      }
-    }
-    setPiazza(tipo);
-    setVassoio(null);
-    setSel(null);
+  function apriForme(attacca: { stanza: string; lato: number } | null) {
+    setFormeAttacca(attacca);
+    setModale("forme");
+    setMenu(false);
+  }
+
+  // porta, finestra o foro sul muro scelto (a metà): poi si sistema con "Modifica"
+  function aggiungiCostruzione(tipo: TipoApertura) {
+    if (selValida?.t !== "lato") return;
+    const s = prog.stanze.find((r) => r.id === selValida.s);
+    if (!s) return;
+    const lun = distanza(s.punti[selValida.i], s.punti[(selValida.i + 1) % s.punti.length]);
+    const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+    onApplica((p) => aggiungiApertura(p, s.id, selValida.i, tipo, lun / 2));
+    setSel({ t: "apertura", s: s.id, id });
   }
 
   // ---- Numeri nelle unità scelte ----
@@ -714,144 +661,75 @@ export default function EditorPianta({
           ? "Non riesco a salvare (connessione?)"
           : "Modificato da un altro dispositivo: apri «Dettagli» per ricaricare";
 
+  const Ib = ({ icona, nome, onClick, peric, disabilitato }: { icona: string; nome: string; onClick: () => void; peric?: boolean; disabilitato?: boolean }) => (
+    <button type="button" className={peric ? "ed-ib ed-peric" : "ed-ib"} onClick={onClick} disabled={disabilitato} aria-label={nome}>
+      <span>{icona}</span>
+      {nome}
+    </button>
+  );
+
   function barraContesto() {
-    if (piazza) {
-      return (
-        <>
-          <span className="ed-testo">Tocca un muro per mettere {piazza === "porta" ? "la porta" : piazza === "finestra" ? "la finestra" : "il foro passaggio"}</span>
-          <button type="button" className="ed-b" onClick={() => setPiazza(null)}>
-            Annulla
-          </button>
-        </>
-      );
-    }
     if (!selValida || !stanzaSel) return null;
     const s = stanzaSel;
     if (selValida.t === "stanza") {
-      return (
+      return confermaElimina ? (
         <>
-          <input
-            className="ed-nome"
-            aria-label="Nome della stanza"
-            value={s.nome}
-            placeholder="Nome stanza"
-            onChange={(e) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? { ...r, nome: e.target.value } : r)) }), "t:nome")}
-          />
-          <span className="ed-testo">{fmtMq(area(s.punti))}</span>
-          <button type="button" className="ed-b" title="Ruota di 90° a sinistra" onClick={() => onApplica((p) => normalizzaMuri(ruotaStanza(p, s.id, -Math.PI / 2)))}>
-            ↺ 90°
-          </button>
-          <button type="button" className="ed-b" title="Ruota di 90° a destra" onClick={() => onApplica((p) => normalizzaMuri(ruotaStanza(p, s.id, Math.PI / 2)))}>
-            ↻ 90°
-          </button>
-          <button type="button" className="ed-b" title="Ruota di 1°" onClick={() => onApplica((p) => ruotaStanza(p, s.id, Math.PI / 180), "ruota")}>
-            +1°
-          </button>
-          <button type="button" className="ed-b" title="Ruota di -1°" onClick={() => onApplica((p) => ruotaStanza(p, s.id, -Math.PI / 180), "ruota")}>
-            −1°
-          </button>
-          <button type="button" className="ed-b" onClick={() => onApplica((p) => duplicaStanza(p, s.id))}>
-            ⧉ Duplica
-          </button>
-          {confermaElimina ? (
-            <>
-              <button type="button" className="ed-b ed-peric" onClick={elimina}>
-                Sì, elimina
-              </button>
-              <button type="button" className="ed-b" onClick={() => setConfermaElimina(false)}>
-                No
-              </button>
-            </>
-          ) : (
-            <button type="button" className="ed-b ed-peric" onClick={() => setConfermaElimina(true)}>
-              🗑 Elimina
-            </button>
-          )}
+          <span className="ed-testo">Eliminare «{s.nome.trim() || "Stanza"}»?</span>
+          <Ib icona="🗑" nome="Sì, elimina" peric onClick={elimina} />
+          <Ib icona="✕" nome="No" onClick={() => setConfermaElimina(false)} />
+        </>
+      ) : (
+        <>
+          <span className="ed-chip">
+            {s.nome.trim() || "Stanza"}
+            <small>{fmtMq(area(s.punti))}</small>
+          </span>
+          <Ib icona="✎" nome="Modifica" onClick={() => setModale("stanza")} />
+          <Ib icona="⧉" nome="Duplica" onClick={() => onApplica((p) => duplicaStanza(p, s.id))} />
+          <Ib icona="🗑" nome="Elimina" peric onClick={() => setConfermaElimina(true)} />
         </>
       );
     }
     if (selValida.t === "punto") {
       return (
         <>
-          <span className="ed-testo">Angolo {selValida.i + 1} · trascinalo per spostarlo</span>
-          <button type="button" className="ed-b" disabled={s.punti.length <= 3} onClick={elimina}>
-            Elimina angolo
-          </button>
+          <span className="ed-chip">
+            Angolo {selValida.i + 1}
+            <small>trascinalo</small>
+          </span>
+          <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3} onClick={elimina} />
         </>
       );
     }
     if (selValida.t === "lato") {
       const i = selValida.i;
       const lun = distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]);
-      const altra = stanzaCondivisa(prog, s.id, i);
       return (
         <>
-          <Campo etichetta="Lunghezza" valore={aTesto(lun)} suffisso={unita} onCambia={(t) => { const x = daTesto(t); if (x > 0) onApplica((p) => impostaLunghezzaLato(p, s.id, i, x)); }} />
-          <Campo
-            etichetta="Spessore"
-            valore={String(Math.round(spessoreSel * 1000) / 10).replace(".", ",")}
-            suffisso="cm"
-            onCambia={(t) => { const x = parseFloat(t.replace(",", ".")) / 100; if (x > 0 && x <= 1) onApplica((p) => impostaSpessore(p, s.muri[i], x), "t:spessore"); }}
-          />
-          <button
-            type="button"
-            className="ed-b"
-            title="Da che parte scrivere la quota di questo muro"
-            onClick={() => setLatoQuota((m) => ({ ...m, [s.muri[i]]: (m[s.muri[i]] ?? "fuori") === "fuori" ? "dentro" : (m[s.muri[i]] ?? "fuori") === "dentro" ? "nascosta" : "fuori" }))}
-          >
-            Quota: {(latoQuota[s.muri[i]] ?? "fuori") === "nascosta" ? "nascosta" : (latoQuota[s.muri[i]] ?? "fuori")}
-          </button>
-          <button type="button" className="ed-b" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))}>
-            + Angolo a metà
-          </button>
-          {altra && <span className="ed-testo">Condiviso con «{altra.nome.trim() || "Senza nome"}»</span>}
+          <span className="ed-chip">
+            Muro {i + 1}
+            <small>{fmtMetri(lun)}</small>
+          </span>
+          <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
+          <Ib icona="🚪" nome="Porta" onClick={() => aggiungiCostruzione("porta")} />
+          <Ib icona="🪟" nome="Finestra" onClick={() => aggiungiCostruzione("finestra")} />
+          <Ib icona="🕳" nome="Foro" onClick={() => aggiungiCostruzione("passaggio")} />
+          <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
+          <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))} />
         </>
       );
     }
     const ap = s.aperture.find((a) => a.id === selValida.id);
     if (!ap) return null;
-    const n = s.punti.length;
-    const lun = distanza(s.punti[ap.lato], s.punti[(ap.lato + 1) % n]);
-    const resto = Math.max(lun - ap.posizione - ap.larghezza, 0);
-    // posizione e larghezza si tengono dentro il muro
-    const cambia = (f: (a: Apertura, lun: number) => Apertura) => onApplica((p) => modificaApertura(p, s.id, ap.id, f));
+    const sigla = sigle(s.aperture)[ap.id];
     return (
       <>
-        {(["porta", "finestra", "passaggio"] as TipoApertura[]).map((t) => (
-          <button key={t} type="button" className={ap.tipo === t ? "ed-b ed-on" : "ed-b"} onClick={() => cambia((a) => ({ ...a, tipo: t }))}>
-            {t === "passaggio" ? "Foro" : NOME_APERTURA[t]}
-          </button>
-        ))}
-        <Campo
-          etichetta={`Dall'angolo ${ap.lato + 1}`}
-          valore={aTesto(ap.posizione)}
-          suffisso={unita}
-          onCambia={(t) => { const x = daTesto(t); if (x >= 0) cambia((a, l) => ({ ...a, posizione: Math.min(x, Math.max(l - a.larghezza, 0)) })); }}
-        />
-        <Campo
-          etichetta="Larghezza"
-          valore={aTesto(ap.larghezza)}
-          suffisso={unita}
-          onCambia={(t) => { const x = daTesto(t); if (x > 0.05) cambia((a, l) => { const larghezza = Math.min(x, l); return { ...a, larghezza, posizione: Math.min(a.posizione, Math.max(l - larghezza, 0)) }; }); }}
-        />
-        <Campo
-          etichetta={`Dall'angolo ${(ap.lato + 1) % n + 1}`}
-          valore={aTesto(resto)}
-          suffisso={unita}
-          onCambia={(t) => { const x = daTesto(t); if (x >= 0) cambia((a, l) => ({ ...a, posizione: Math.min(Math.max(l - a.larghezza - x, 0), Math.max(l - a.larghezza, 0)) })); }}
-        />
-        <Campo
-          etichetta="Altezza"
-          valore={ap.altezza ? aTesto(ap.altezza) : ""}
-          suffisso={unita}
-          onCambia={(t) => { const x = daTesto(t); cambia((a) => ({ ...a, altezza: x > 0 ? x : undefined })); }}
-        />
-        <button type="button" className="ed-b" onClick={() => cambia((a, l) => ({ ...a, posizione: Math.max((l - a.larghezza) / 2, 0) }))}>
-          Centra
-        </button>
-        <button type="button" className="ed-b ed-peric" onClick={elimina}>
-          🗑 Elimina
-        </button>
+        <span className="ed-chip">
+          {NOME_APERTURA[ap.tipo]} {sigla}
+          <small>{fmtMetri(ap.larghezza)}</small>
+        </span>
+        <Ib icona="✎" nome="Modifica" onClick={() => setModale("apertura")} />
+        <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
       </>
     );
   }
@@ -1137,10 +1015,10 @@ export default function EditorPianta({
         )}
       </svg>
 
-      {vuoto && !piazza && (
+      {vuoto && (
         <div className="ed-vuoto">
           <strong>Progetto vuoto</strong>
-          <span>Scegli una forma qui sotto per iniziare, poi toccala per selezionarla.</span>
+          <span>Tocca «＋ Stanza» per iniziare: una forma di partenza oppure il rilievo con la fotocamera.</span>
         </div>
       )}
 
@@ -1159,13 +1037,21 @@ export default function EditorPianta({
           {iconaStato}
         </span>
         <span style={{ flex: 1 }} />
-        <button type="button" className="ed-ic" onClick={() => setImpostazioni((x) => !x)} aria-label="Impostazioni" title="Impostazioni">
-          ⚙
-        </button>
-        <button type="button" className="ed-ic" onClick={onDettagli} aria-label="Dettagli, misure e riepilogo" title="Dettagli, misure e riepilogo">
+        <button type="button" className="ed-ic" onClick={() => { setMenu((x) => !x); setImpostazioni(false); }} aria-label="Menu" title="Menu">
           ☰
         </button>
       </div>
+
+      {menu && (
+        <div className="ed-menu" role="menu">
+          <button type="button" onClick={() => apriForme(null)}>＋ Aggiungi stanza</button>
+          <button type="button" onClick={() => { setSezione("stanza"); setMenu(false); }}>🏠 Stanza: misure, porte, PDF</button>
+          <button type="button" onClick={() => { setSezione("riepilogo"); setMenu(false); }}>📋 Riepilogo del rilievo</button>
+          <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
+          <button type="button" onClick={() => { setImpostazioni(true); setMenu(false); }}>⚙ Aggancio, griglia, quote, unità</button>
+          <button type="button" onClick={() => { setMenu(false); onRileva(); }}>📷 Rilievo AR di una stanza</button>
+        </div>
+      )}
 
       {impostazioni && (
         <div className="ed-pop">
@@ -1204,6 +1090,9 @@ export default function EditorPianta({
               </button>
             ))}
           </div>
+          <button type="button" className="ed-b" onClick={() => setImpostazioni(false)}>
+            Chiudi
+          </button>
         </div>
       )}
 
@@ -1221,88 +1110,126 @@ export default function EditorPianta({
           ⌖
         </button>
       </div>
+      <button type="button" className="ed-fab" onClick={() => apriForme(null)}>
+        ＋ Stanza
+      </button>
 
-      {/* Barra in basso fissa: Stanze · Costruzioni · Altro */}
-      <div className="ed-basso">
-        {vassoio === "stanze" && (
-          <div className="ed-vassoio" role="group" aria-label="Forme di partenza">
-            {FORME.map((f) => (
-              <button key={f.id} type="button" className="ed-cella" onClick={() => aggiungiFormaQui(f)}>
-                <Anteprima forma={f} />
-                <span>{f.nome}</span>
-              </button>
-            ))}
+      {/* Finestre di dialogo */}
+      {modale === "forme" && (
+        <ModaleForme
+          accanto={!!formeAttacca}
+          onForma={aggiungiFormaQui}
+          onRilievo={() => {
+            const att = formeAttacca;
+            setModale(null);
+            setFormeAttacca(null);
+            onRileva(att ?? undefined);
+          }}
+          onChiudi={() => {
+            setModale(null);
+            setFormeAttacca(null);
+          }}
+        />
+      )}
+      {modale === "linea" && selValida?.t === "lato" && stanzaSel && (() => {
+        const i = selValida.i;
+        const s = stanzaSel;
+        const idMuro = s.muri[i];
+        const lun = distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]);
+        const lato = latoQuota[idMuro] ?? "fuori";
+        const ini: EsitoLinea = {
+          lunghezza: aTesto(lun),
+          spessore: String(Math.round(spessoreDi(prog, idMuro) * 1000) / 10).replace(".", ","),
+          mostra: lato !== "nascosta",
+          lato: lato === "dentro" ? "dentro" : "fuori",
+        };
+        return (
+          <ModaleLinea
+            iniziale={ini}
+            unita={unita}
+            onChiudi={() => setModale(null)}
+            onApplica={(e) => {
+              const L = daTesto(e.lunghezza);
+              if (L > 0 && Math.abs(L - lun) > 1e-6) onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
+              const sp = parseFloat(e.spessore.replace(",", ".")) / 100;
+              if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessore(p, idMuro, sp), "t:spessore");
+              setLatoQuota((m) => ({ ...m, [idMuro]: e.mostra ? e.lato : "nascosta" }));
+              setModale(null);
+            }}
+          />
+        );
+      })()}
+      {modale === "apertura" && selValida?.t === "apertura" && stanzaSel && (() => {
+        const s = stanzaSel;
+        const ap = s.aperture.find((a) => a.id === selValida.id);
+        if (!ap) return null;
+        const n = s.punti.length;
+        const lun = distanza(s.punti[ap.lato], s.punti[(ap.lato + 1) % n]);
+        const ini: EsitoApertura = {
+          tipo: ap.tipo,
+          a: aTesto(ap.posizione),
+          larghezza: aTesto(ap.larghezza),
+          b: aTesto(Math.max(lun - ap.posizione - ap.larghezza, 0)),
+          altezza: ap.altezza ? aTesto(ap.altezza) : "",
+          ultimo: "a",
+        };
+        return (
+          <ModaleApertura
+            iniziale={ini}
+            angoloA={ap.lato + 1}
+            angoloB={((ap.lato + 1) % n) + 1}
+            unita={unita}
+            onChiudi={() => setModale(null)}
+            onElimina={() => {
+              elimina();
+              setModale(null);
+            }}
+            onApplica={(e) => {
+              const W0 = daTesto(e.larghezza);
+              const larghezza = Math.min(W0 > 0.05 ? W0 : ap.larghezza, lun);
+              const A = daTesto(e.a);
+              const B = daTesto(e.b);
+              const pos = e.ultimo === "b" && B >= 0 ? lun - larghezza - B : A >= 0 ? A : ap.posizione;
+              const h = daTesto(e.altezza);
+              onApplica((p) =>
+                modificaApertura(p, s.id, ap.id, (a) => ({
+                  ...a,
+                  tipo: e.tipo,
+                  larghezza,
+                  posizione: Math.min(Math.max(pos, 0), Math.max(lun - larghezza, 0)),
+                  altezza: h > 0 ? h : undefined,
+                })),
+              );
+              setModale(null);
+            }}
+          />
+        );
+      })()}
+      {modale === "stanza" && selValida && stanzaSel && (
+        <ModaleStanza
+          nome={stanzaSel.nome}
+          onNome={(nome) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? { ...r, nome } : r)) }), "t:nome")}
+          onRuota={(g) => onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
+          onMisure={() => {
+            setModale(null);
+            setSezione("stanza");
+          }}
+          onChiudi={() => setModale(null)}
+        />
+      )}
+
+      {/* Pannello a schermo intero: misure della stanza, riepilogo, salvataggio (senza uscire dall'editor) */}
+      {sezione && (
+        <div className="ed-pannello">
+          <div className="ed-pannello-top">
+            <button type="button" className="ed-ic" onClick={() => setSezione(null)} aria-label="Torna al disegno">
+              ←
+            </button>
+            <strong>{sezione === "stanza" ? "Stanza" : sezione === "riepilogo" ? "Riepilogo del rilievo" : "Salvataggio"}</strong>
           </div>
-        )}
-        {vassoio === "costruzioni" && (
-          <div className="ed-vassoio" role="group" aria-label="Porte e finestre">
-            <button type="button" className="ed-cella" onClick={() => scegliCostruzione("porta")}>
-              <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden>
-                <line x1="4" y1="40" x2="44" y2="40" stroke={MURO} strokeWidth="4" />
-                <line x1="14" y1="40" x2="34" y2="40" stroke="#ffb454" strokeWidth="6" />
-                <path d="M14 40 V14 A26 26 0 0 1 34 40" fill="none" stroke="#ffb454" strokeWidth="2" />
-              </svg>
-              <span>Porta</span>
-            </button>
-            <button type="button" className="ed-cella" onClick={() => scegliCostruzione("finestra")}>
-              <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden>
-                <line x1="4" y1="40" x2="44" y2="40" stroke={MURO} strokeWidth="4" />
-                <line x1="12" y1="40" x2="36" y2="40" stroke="#5ce1e6" strokeWidth="6" />
-                <line x1="12" y1="30" x2="36" y2="30" stroke="#5ce1e6" strokeWidth="2" />
-                <line x1="12" y1="20" x2="36" y2="20" stroke="#5ce1e6" strokeWidth="2" />
-              </svg>
-              <span>Finestra</span>
-            </button>
-            <button type="button" className="ed-cella" onClick={() => scegliCostruzione("passaggio")}>
-              <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden>
-                <line x1="4" y1="40" x2="14" y2="40" stroke={MURO} strokeWidth="4" />
-                <line x1="34" y1="40" x2="44" y2="40" stroke={MURO} strokeWidth="4" />
-                <line x1="14" y1="40" x2="34" y2="40" stroke="#c78bff" strokeWidth="2" strokeDasharray="4 3" />
-                <line x1="14" y1="33" x2="14" y2="47" stroke="#c78bff" strokeWidth="3" />
-                <line x1="34" y1="33" x2="34" y2="47" stroke="#c78bff" strokeWidth="3" />
-              </svg>
-              <span>Foro passaggio</span>
-            </button>
-            <p className="ed-nota">
-              {selValida?.t === "lato" ? "Tocca per metterla sul muro scelto." : "Tocca, poi tocca il muro dove vuoi metterla. Poi scrivi le quote."}
-            </p>
-          </div>
-        )}
-        {vassoio === "altro" && (
-          <div className="ed-vassoio" role="group" aria-label="Altro">
-            <button type="button" className="ed-cella ed-larga" onClick={onRileva}>
-              <span className="ed-emoji">📐</span>
-              <span>Rileva stanza (AR o misure)</span>
-            </button>
-            <button type="button" className="ed-cella ed-larga" onClick={onDettagli}>
-              <span className="ed-emoji">📋</span>
-              <span>Misure, riepilogo, PDF</span>
-            </button>
-          </div>
-        )}
-        <div className="ed-tabs">
-          {(
-            [
-              ["stanze", "Stanze", "⬚"],
-              ["costruzioni", "Costruzioni", "🚪"],
-              ["altro", "Altro", "⋯"],
-            ] as const
-          ).map(([id, nome, icona]) => (
-            <button
-              key={id}
-              type="button"
-              className={vassoio === id ? "ed-tab on" : "ed-tab"}
-              onClick={() => {
-                setPiazza(null);
-                setVassoio((x) => (x === id ? null : id));
-              }}
-            >
-              <span className="ed-tab-i">{icona}</span>
-              {nome}
-            </button>
-          ))}
+          <div className="ed-pannello-corpo">{renderPannello(sezione)}</div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

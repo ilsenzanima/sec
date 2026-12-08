@@ -48,6 +48,28 @@ const limiti = (w: Punto[]) => ({
   y1: Math.max(...w.map((p) => p.y)),
 });
 
+// Mette una stanza GIA presente nel progetto (con il primo lato libero) accanto a un muro di un'altra stanza:
+// il suo primo lato viene centrato sul muro, dall'altra parte, e i due lati diventano un muro unico.
+export function posizionaAccanto(prog: Progetto, nuovaId: string, attacca: { stanza: string; lato: number }): Progetto | null {
+  const nuova = prog.stanze.find((r) => r.id === nuovaId);
+  const base = prog.stanze.find((r) => r.id === attacca.stanza && r.id !== nuovaId);
+  if (!nuova || !base || !base.punti[attacca.lato] || nuova.punti.length < 3) return null;
+  const w = puntiMondo(base);
+  const a = w[attacca.lato];
+  const b = w[(attacca.lato + 1) % w.length];
+  const L = distanza(a, b);
+  if (!(L > 0.05)) return null;
+  // le stanze vicine si percorrono in versi opposti sul muro in comune: per una stanza che gira "in senso orario"
+  // l'interno resta a destra del cammino; se la nuova gira al contrario si parte dall'altro estremo
+  let [da, verso] = segnoGiro(w) > 0 ? [b, a] : [a, b];
+  if (segnoGiro(nuova.punti) < 0) [da, verso] = [verso, da];
+  const u = { x: (verso.x - da.x) / L, y: (verso.y - da.y) / L };
+  const sfasa = (L - distanza(nuova.punti[0], nuova.punti[1])) / 2;
+  const origine = { x: da.x + u.x * sfasa, y: da.y + u.y * sfasa };
+  const rotazione = Math.atan2(u.y, u.x);
+  return normalizzaMuri({ ...prog, stanze: prog.stanze.map((x) => (x.id === nuovaId ? { ...x, origine, rotazione } : x)), corrente: nuovaId });
+}
+
 // Aggiunge una stanza con la forma scelta.
 // - Con un muro scelto ("attaccaA"): la stanza nasce ACCANTO a quel muro, dall'altra parte, con il primo lato
 //   centrato sul muro: i due lati coincidono e diventano un muro condiviso (le porte sul muro si vedono da entrambe).
@@ -59,22 +81,9 @@ export function aggiungiForma(p: Progetto, forma: Forma, centro: Punto, attaccaA
   const nuova = prog.stanze[prog.stanze.length - 1];
   const imposta = (r: Partial<Stanza>): Progetto => ({ ...prog, stanze: prog.stanze.map((x) => (x.id === nuova.id ? { ...x, ...r } : x)) });
 
-  const base = attaccaA ? p.stanze.find((r) => r.id === attaccaA.stanza) : undefined;
-  if (base && base.punti[attaccaA!.lato]) {
-    const w = puntiMondo(base);
-    const n = w.length;
-    const a = w[attaccaA!.lato];
-    const b = w[(attaccaA!.lato + 1) % n];
-    const L = distanza(a, b);
-    if (L > 0.05) {
-      // le stanze vicine si percorrono in versi opposti sul muro in comune (l'interno resta a destra del cammino)
-      const [da, verso] = segnoGiro(w) > 0 ? [b, a] : [a, b];
-      const u = { x: (verso.x - da.x) / L, y: (verso.y - da.y) / L };
-      const larghezzaPrimo = distanza(forma.punti[0], forma.punti[1]);
-      const sfasa = (L - larghezzaPrimo) / 2;
-      const origine = { x: da.x + u.x * sfasa, y: da.y + u.y * sfasa };
-      return normalizzaMuri(imposta({ origine, rotazione: Math.atan2(u.y, u.x) }));
-    }
+  if (attaccaA) {
+    const accanto = posizionaAccanto(prog, nuova.id, attaccaA);
+    if (accanto) return accanto;
   }
 
   const loc = nuova.punti;
