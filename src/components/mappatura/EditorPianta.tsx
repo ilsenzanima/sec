@@ -1,7 +1,8 @@
 "use client";
 
+import { aggiungiPiano, eliminaPiano, elencoPiani, pianoDi, rinominaPiano, riunisciPiano, spostaPiano, vistaPiano } from "@/lib/mappatura/piani";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { area, distanza, fmtMetri, fmtMq, sigle, trattoApertura, NOME_APERTURA, type Apertura, type Punto, type TipoApertura, type Unita } from "@/lib/mappatura/geometria";
 import {
   agganciaPunto,
@@ -110,7 +111,7 @@ function segnoGiro(w: Punto[]): number {
 
 export type Sezione = "stanza" | "riepilogo" | "salvataggio";
 
-export default function EditorPianta({
+function EditorPiantaBase({
   prog,
   onApplica,
   onInizio,
@@ -1648,4 +1649,98 @@ function centroide(w: Punto[]): Punto {
   }
   if (Math.abs(a) < 1e-6) return { x: w.reduce((t, p) => t + p.x, 0) / w.length, y: w.reduce((t, p) => t + p.y, 0) / w.length };
   return { x: cx / (3 * a), y: cy / (3 * a) };
+}
+
+
+// ---- Piani: l'editor mostra e modifica un piano alla volta ----
+
+type PropsEditor = Parameters<typeof EditorPiantaBase>[0];
+
+export default function EditorPianta(props: PropsEditor) {
+  const { prog, onApplica } = props;
+  const piani = elencoPiani(prog);
+  const [pianoSc, setPianoSc] = useState<string | null>(null);
+  const [menuPiano, setMenuPiano] = useState(false);
+  const [nomeMod, setNomeMod] = useState<string | null>(null);
+
+  // piano mostrato: quello scelto, altrimenti quello della stanza corrente, altrimenti il primo
+  const stanzaCorr = prog.stanze.find((x) => x.id === prog.corrente);
+  const pianoId = pianoSc && piani.some((q) => q.id === pianoSc) ? pianoSc : stanzaCorr ? pianoDi(prog, stanzaCorr) : piani[0].id;
+  const idx = piani.findIndex((q) => q.id === pianoId);
+  const vista = useMemo(() => vistaPiano(prog, pianoId), [prog, pianoId]);
+
+  // ciò che l'editor fa sul piano mostrato viene rimesso nel progetto intero
+  const applicaPiano = useCallback(
+    (fn: (p: Progetto) => Progetto, chiave?: string) => {
+      onApplica((intero) => riunisciPiano(intero, fn(vistaPiano(intero, pianoId)), pianoId), chiave);
+    },
+    [onApplica, pianoId],
+  );
+
+  // una stanza nata altrove (per esempio dal rilievo AR) entra nel piano che si sta guardando
+  const nuove = prog.stanze.filter((s) => !s.piano && pianoDi(prog, s) !== pianoId && idx > 0);
+  useEffect(() => {
+    if (!nuove.length) return;
+    const ids = new Set(nuove.map((s) => s.id));
+    onApplica((p) => ({ ...p, stanze: p.stanze.map((s) => (ids.has(s.id) ? { ...s, piano: pianoId } : s)) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nuove.length]);
+
+  const cambia = (id: string) => {
+    setPianoSc(id);
+    setMenuPiano(false);
+  };
+  const aggiungi = (copia: boolean) => {
+    const r = aggiungiPiano(prog, pianoId, copia);
+    onApplica(() => r.prog);
+    setPianoSc(r.id);
+    setMenuPiano(false);
+  };
+  const vuoto = !prog.stanze.some((s) => pianoDi(prog, s) === pianoId) && !(prog.linee ?? []).some((l) => pianoDi(prog, l) === pianoId);
+
+  return (
+    <>
+      <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} />
+      <div className="ed-piani">
+        <button type="button" className="ed-ic" disabled={idx >= piani.length - 1} onClick={() => cambia(piani[idx + 1].id)} aria-label="Piano sopra" title="Piano sopra">
+          ▲
+        </button>
+        <button type="button" className="ed-piano-nome" onClick={() => { setMenuPiano((x) => !x); setNomeMod(null); }}>
+          {piani[idx]?.nome ?? "Piano"}
+          {piani.length > 1 ? <small> {idx + 1}/{piani.length}</small> : null}
+        </button>
+        <button type="button" className="ed-ic" disabled={idx <= 0} onClick={() => cambia(piani[idx - 1].id)} aria-label="Piano sotto" title="Piano sotto">
+          ▼
+        </button>
+      </div>
+      {menuPiano && (
+        <div className="ed-piani-menu">
+          <strong>Piani</strong>
+          {[...piani].reverse().map((q) => (
+            <div key={q.id} className="ed-piani-riga">
+              <button type="button" className={q.id === pianoId ? "on" : ""} onClick={() => cambia(q.id)}>
+                {q.nome}
+              </button>
+            </div>
+          ))}
+          {nomeMod === null ? (
+            <button type="button" onClick={() => setNomeMod(piani[idx]?.nome ?? "")}>✎ Rinomina questo piano</button>
+          ) : (
+            <div className="ed-piani-riga">
+              <input value={nomeMod} onChange={(e) => setNomeMod(e.target.value)} />
+              <button type="button" onClick={() => { onApplica((p) => rinominaPiano(p, pianoId, nomeMod.trim() || "Piano")); setNomeMod(null); }}>OK</button>
+            </div>
+          )}
+          <button type="button" onClick={() => aggiungi(false)}>＋ Aggiungi piano vuoto</button>
+          <button type="button" disabled={vuoto} onClick={() => aggiungi(true)}>⧉ Aggiungi piano con il perimetro di questo</button>
+          <button type="button" disabled={idx >= piani.length - 1} onClick={() => onApplica((p) => spostaPiano(p, pianoId, 1))}>▲ Sposta il piano in alto</button>
+          <button type="button" disabled={idx <= 0} onClick={() => onApplica((p) => spostaPiano(p, pianoId, -1))}>▼ Sposta il piano in basso</button>
+          <button type="button" className="ed-peric" disabled={!vuoto || piani.length <= 1} onClick={() => { const q = eliminaPiano(prog, pianoId); onApplica(() => q); setPianoSc(null); setMenuPiano(false); }}>
+            🗑 Elimina il piano (solo se vuoto)
+          </button>
+          <button type="button" onClick={() => setMenuPiano(false)}>Chiudi</button>
+        </div>
+      )}
+    </>
+  );
 }
