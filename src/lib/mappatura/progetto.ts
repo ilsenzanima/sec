@@ -28,6 +28,9 @@ export type Stanza = {
 export type AllineamentoMuro = "centro" | "interno" | "esterno";
 export type Muro = { id: string; spessore: number; allineamento?: AllineamentoMuro };
 
+// Linea singola (muretto): un solo muro libero, non chiude una stanza. Coordinate del mondo (metri).
+export type Linea = { id: string; a: Punto; b: Punto; spessore: number };
+
 export const VERSIONE_PROGETTO = 2;
 export const SPESSORE_MURO = 0.1; // m, predefinito (tramezzo)
 
@@ -38,6 +41,7 @@ export type Progetto = {
   stanze: Stanza[];
   muri: Muro[];
   corrente: string | null; // id della stanza aperta
+  linee?: Linea[]; // muretti (linee singole); assente nei progetti vecchi
 };
 
 export const CHIAVE_SALVATAGGIO = "strumenti-di-calcolo:rilievo:v1";
@@ -555,7 +559,10 @@ export function leggiProgetto(testo: string): Progetto | null {
       }
     }
     const corrente = stanze.some((s) => s.id === d.corrente) ? (d.corrente as string) : (stanze[0]?.id ?? null);
-    return { versione: 2, stanze, muri, corrente };
+    const linee: Linea[] = (Array.isArray((d as { linee?: unknown }).linee) ? ((d as { linee?: unknown }).linee as Partial<Linea>[]) : [])
+      .filter((l): l is Linea => !!l && typeof l.id === "string" && !!l.id && punto(l.a) && punto(l.b) && num(l.spessore) && l.spessore > 0 && l.spessore <= 1)
+      .map((l) => ({ id: l.id, a: { x: l.a.x, y: l.a.y }, b: { x: l.b.x, y: l.b.y }, spessore: l.spessore }));
+    return { versione: 2, stanze, muri, corrente, ...(linee.length ? { linee } : {}) };
   } catch {
     return null;
   }

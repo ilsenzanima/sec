@@ -10,8 +10,10 @@ import {
   creaStanza,
   normalizzaMuri,
   nuovoId,
+  SPESSORE_MURO,
   puntiMondo,
   muroCopia,
+  type Linea,
   type Progetto,
   type Stanza,
 } from "./progetto";
@@ -301,3 +303,35 @@ export function distanzaDaSegmento(pt: Punto, a: Punto, b: Punto): number {
 }
 
 export { puntiMondo, aMondo };
+
+// ---- Linee singole (muretti) ----
+
+export const linee = (p: Progetto): Linea[] => p.linee ?? [];
+
+// Nuovo muretto orizzontale di 2 m con il centro in "centro" (mondo, metri)
+export function aggiungiLinea(p: Progetto, centro: Punto): { prog: Progetto; id: string } {
+  const id = nuovoId();
+  const c = { x: Math.round(centro.x * 20) / 20, y: Math.round(centro.y * 20) / 20 };
+  const nuova: Linea = { id, a: { x: c.x - 1, y: c.y }, b: { x: c.x + 1, y: c.y }, spessore: SPESSORE_MURO };
+  return { prog: { ...p, linee: [...linee(p), nuova] }, id };
+}
+
+export function modificaLinea(p: Progetto, id: string, cambia: Partial<Pick<Linea, "a" | "b" | "spessore">>): Progetto {
+  return { ...p, linee: linee(p).map((l) => (l.id === id ? { ...l, ...cambia } : l)) };
+}
+
+export function eliminaLinea(p: Progetto, id: string): Progetto {
+  const resto = linee(p).filter((l) => l.id !== id);
+  const { linee: _vecchie, ...senza } = p;
+  void _vecchie;
+  return resto.length ? { ...senza, linee: resto } : senza;
+}
+
+// Lunghezza scritta a mano: si sposta l'estremo B lungo la linea
+export function impostaLunghezzaLinea(p: Progetto, id: string, lunghezza: number): Progetto {
+  const l = linee(p).find((x) => x.id === id);
+  if (!l || !(lunghezza > 0.01) || lunghezza > 100) return p;
+  const L = distanza(l.a, l.b);
+  const u = L > 0 ? { x: (l.b.x - l.a.x) / L, y: (l.b.y - l.a.y) / L } : { x: 1, y: 0 };
+  return modificaLinea(p, id, { b: { x: l.a.x + u.x * lunghezza, y: l.a.y + u.y * lunghezza } });
+}

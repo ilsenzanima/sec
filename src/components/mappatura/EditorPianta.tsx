@@ -29,10 +29,15 @@ import {
   type Stanza,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
-import { ModaleApertura, ModaleForme, ModaleLinea, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
+import { ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
   aggiungiApertura,
   aggiungiForma,
+  aggiungiLinea,
+  eliminaLinea,
+  impostaLunghezzaLinea,
+  linee as lineeDi,
+  modificaLinea,
   dentroPoligono,
   distanzaDaSegmento,
   duplicaStanza,
@@ -61,13 +66,15 @@ type Sel =
   | { t: "punto"; s: string; i: number }
   | { t: "lato"; s: string; i: number }
   | { t: "apertura"; s: string; id: number }
+  | { t: "linea"; s: string; p?: "a" | "b" } // muretto: s = id della linea; p = estremo scelto
   | null;
 
 type Modifica =
   | { k: "stanza"; id: string; p0: Punto; origine0: Punto; vertici0: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
   | { k: "punto"; id: string; i: number; p0: Punto; v0: Punto; dirs: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
   | { k: "lato"; id: string; i: number; p0: Punto; a0: Punto; b0: Punto; fissiP: Punto[]; fissiL: Lato[] }
-  | { k: "apertura"; id: string; aid: number };
+  | { k: "apertura"; id: string; aid: number }
+  | { k: "linea"; id: string; parte: "linea" | "a" | "b"; p0: Punto; a0: Punto; b0: Punto; fissiP: Punto[]; fissiL: Lato[] };
 
 type Gesto =
   | { tipo: "attesa"; pid: number; x0: number; y0: number; target: Sel }
@@ -140,7 +147,7 @@ export default function EditorPianta({
 
   const [sel, setSelState] = useState<Sel>(null);
   const selRef = useRef<Sel>(null);
-  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme">(null);
+  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto">(null);
   const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [sezione, setSezione] = useState<Sezione | null>(null);
@@ -294,6 +301,29 @@ export default function EditorPianta({
     const sSel = selRef.current;
     const stanze = pr.stanze.map((s) => ({ s, ps: puntiMondo(s).map((p) => toS(p, v)) }));
 
+    // muretti: gli estremi del muretto già scelto, poi un muretto qualsiasi
+    const muretti = lineeDi(pr).map((l) => ({ l, a: toS(l.a, v), b: toS(l.b, v) }));
+    if (!soloMuri && sSel?.t === "linea") {
+      const r = muretti.find((x) => x.l.id === sSel.s);
+      if (r) {
+        const da = distanza(q, r.a);
+        const db = distanza(q, r.b);
+        if (Math.min(da, db) <= 24) return { t: "linea", s: r.l.id, p: da <= db ? "a" : "b" };
+      }
+    }
+    if (!soloMuri) {
+      let bl: Sel = null;
+      let dl = 16;
+      for (const r of muretti) {
+        const d = distanzaDaSegmento(q, r.a, r.b);
+        if (d < dl) {
+          dl = d;
+          bl = { t: "linea", s: r.l.id };
+        }
+      }
+      if (bl) return bl;
+    }
+
     if (soloMuri) {
       let best: Sel = null;
       let dBest = 28;
@@ -397,6 +427,23 @@ export default function EditorPianta({
 
   function avviaModifica(t: NonNullable<Sel>, x: number, y: number): Modifica | null {
     const pr = progRef.current;
+    if (t.t === "linea") {
+      const l = lineeDi(pr).find((r) => r.id === t.s);
+      if (!l) return null;
+      onInizio();
+      // ci si aggancia ai punti e ai lati delle stanze e agli estremi degli altri muretti
+      const fissiP: Punto[] = [];
+      const fissiL: Lato[] = [];
+      for (const r of pr.stanze) {
+        const w = puntiMondo(r);
+        w.forEach((q, j) => {
+          fissiP.push(q);
+          fissiL.push([q, w[(j + 1) % w.length]]);
+        });
+      }
+      for (const o of lineeDi(pr)) if (o.id !== l.id) fissiP.push(o.a, o.b);
+      return { k: "linea", id: l.id, parte: t.p ?? "linea", p0: toW(x, y), a0: { ...l.a }, b0: { ...l.b }, fissiP, fissiL };
+    }
     const s = pr.stanze.find((r) => r.id === t.s);
     if (!s) return null;
     const mondo = puntiMondo(s);
@@ -420,9 +467,40 @@ export default function EditorPianta({
   function muoviModifica(m: Modifica, x: number, y: number) {
     const pw = toW(x, y);
     const o = opzioni();
+    const shift = shiftRef.current;
+    if (m.k === "linea") {
+      const dx = pw.x - m.p0.x;
+      const dy = pw.y - m.p0.y;
+      if (m.parte === "linea") {
+        let d = { x: dx, y: dy };
+        if (shift) d = vincolaMovimento(d).delta;
+        const r = shift ? { dx: 0, dy: 0, guida: null as Guida } : agganciaStanza([{ x: m.a0.x + d.x, y: m.a0.y + d.y }, { x: m.b0.x + d.x, y: m.b0.y + d.y }], m.fissiP, m.fissiL, o);
+        setGuida(r.guida);
+        const a = { x: m.a0.x + d.x + r.dx, y: m.a0.y + d.y + r.dy };
+        const b = { x: m.b0.x + d.x + r.dx, y: m.b0.y + d.y + r.dy };
+        onApplica((p) => modificaLinea(p, m.id, { a, b }), "drag");
+      } else {
+        const fisso = m.parte === "a" ? m.b0 : m.a0;
+        const v0 = m.parte === "a" ? m.a0 : m.b0;
+        let voluto = { x: v0.x + dx, y: v0.y + dy };
+        let guida: Guida = null;
+        if (shift) {
+          // Shift: l'estremo scorre solo in orizzontale, in verticale o lungo la linea di prima
+          const c = vincolaMovimento({ x: dx, y: dy }, [{ x: m.b0.x - m.a0.x, y: m.b0.y - m.a0.y }]);
+          voluto = { x: v0.x + c.delta.x, y: v0.y + c.delta.y };
+        } else {
+          const r = agganciaPunto(voluto, m.fissiP, m.fissiL, o);
+          voluto = r.punto;
+          guida = r.guida;
+        }
+        setGuida(guida);
+        void fisso;
+        onApplica((p) => modificaLinea(p, m.id, m.parte === "a" ? { a: voluto } : { b: voluto }), "drag");
+      }
+      return;
+    }
     const stanzaAtt = progRef.current.stanze.find((r) => r.id === m.id);
     if (!stanzaAtt) return;
-    const shift = shiftRef.current;
     if (m.k === "punto") {
       let voluto = { x: m.v0.x + (pw.x - m.p0.x), y: m.v0.y + (pw.y - m.p0.y) };
       let r = agganciaPunto(voluto, m.fissiP, m.fissiL, o);
@@ -476,7 +554,7 @@ export default function EditorPianta({
   function tocco(target: Sel) {
     setSel(target);
     setMenu(false);
-    if (target) onSeleziona(target.s);
+    if (target && target.t !== "linea") onSeleziona(target.s);
   }
 
   // ---- Gesti sul canvas ----
@@ -578,7 +656,8 @@ export default function EditorPianta({
   });
 
   // ---- Azioni sulla selezione ----
-  const stanzaSel: Stanza | null = sel ? (prog.stanze.find((s) => s.id === sel.s) ?? null) : null;
+  const lineaSel = sel?.t === "linea" ? (lineeDi(prog).find((l) => l.id === sel.s) ?? null) : null;
+  const stanzaSel: Stanza | null = sel && sel.t !== "linea" ? (prog.stanze.find((s) => s.id === sel.s) ?? null) : null;
   // una selezione che non esiste più (dopo "Annulla") si considera vuota
   const selValida: Sel =
     !sel || !stanzaSel
@@ -604,6 +683,11 @@ export default function EditorPianta({
   function elimina() {
     const s = selRef.current;
     if (!s) return;
+    if (s.t === "linea") {
+      onApplica((p) => eliminaLinea(p, s.s));
+      setSel(null);
+      return;
+    }
     if (s.t === "stanza") {
       onApplica((p) => eliminaStanza(p, s.s));
       setSel(null);
@@ -628,6 +712,16 @@ export default function EditorPianta({
     }, 0);
     setModale(null);
     setFormeAttacca(null);
+  }
+
+  function aggiungiMuretto() {
+    const v = vistaRef.current;
+    const r = aggiungiLinea(progRef.current, { x: v.cx, y: v.cy });
+    onApplica(() => r.prog);
+    setSel({ t: "linea", s: r.id });
+    setModale(null);
+    setFormeAttacca(null);
+    setMenu(false);
   }
 
   function apriForme(attacca: { stanza: string; lato: number } | null) {
@@ -731,7 +825,7 @@ export default function EditorPianta({
       varchi.set(id, lista);
     }
   }
-  const vuoto = prog.stanze.length === 0;
+  const vuoto = prog.stanze.length === 0 && lineeDi(prog).length === 0;
   const spessoreSel = selValida?.t === "lato" && stanzaSel ? spessoreDi(prog, stanzaSel.muri[selValida.i]) : 0;
 
   const iconaStato = stato === "salvato" ? "✓" : stato === "salvo" ? "…" : "!";
@@ -752,6 +846,19 @@ export default function EditorPianta({
   );
 
   function barraContesto() {
+    if (lineaSel) {
+      const lun = distanza(lineaSel.a, lineaSel.b);
+      return (
+        <>
+          <span className="ed-chip">
+            Muretto
+            <small>{fmtMetri(lun)}</small>
+          </span>
+          <Ib icona="✎" nome="Modifica" onClick={() => setModale("muretto")} />
+          <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
+        </>
+      );
+    }
     if (!selValida || !stanzaSel) return null;
     const s = stanzaSel;
     if (selValida.t === "stanza") {
@@ -803,6 +910,7 @@ export default function EditorPianta({
         </>
       );
     }
+    if (selValida.t !== "apertura") return null;
     const ap = s.aperture.find((a) => a.id === selValida.id);
     if (!ap) return null;
     const sigla = sigle(s.aperture)[ap.id];
@@ -888,6 +996,51 @@ export default function EditorPianta({
                   </g>
                 );
               })}
+            </g>
+          );
+        })}
+
+        {/* 2b) muretti (linee singole) */}
+        {lineeDi(prog).map((l) => {
+          const a = S(l.a);
+          const b = S(l.b);
+          const L = distanza(a, b) || 1;
+          const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+          const sp = Math.max(4, l.spessore * v.k);
+          const n = { x: -u.y * (sp / 2), y: u.x * (sp / 2) };
+          const evid = lineaSel?.id === l.id;
+          const pts = [
+            { x: a.x + n.x, y: a.y + n.y },
+            { x: b.x + n.x, y: b.y + n.y },
+            { x: b.x - n.x, y: b.y - n.y },
+            { x: a.x - n.x, y: a.y - n.y },
+          ];
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          let ang = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+          if (ang > 90 || ang <= -90) ang += 180;
+          return (
+            <g key={`l${l.id}`} style={{ pointerEvents: "none" }}>
+              {evid && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={VERDE} strokeWidth={sp + 9} strokeLinecap="round" opacity={0.85} />}
+              <polygon points={pts.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")} fill={MURO} stroke={MURO} strokeWidth={0.6} />
+              {evid && (
+                <>
+                  {(["a", "b"] as const).map((k) => {
+                    const q = k === "a" ? a : b;
+                    const scelto = lineaSel && sel?.t === "linea" && sel.p === k;
+                    return (
+                      <g key={k}>
+                        {scelto && <circle cx={q.x} cy={q.y} r={13} fill="none" stroke={VERDE} strokeWidth={2.5} />}
+                        <circle cx={q.x} cy={q.y} r={scelto ? 7 : 5.5} fill={scelto ? VERDE : "#8f7df5"} stroke={SFONDO} strokeWidth={2} />
+                      </g>
+                    );
+                  })}
+                  {L > 60 && (
+                    <text x={mid.x - u.y * (sp / 2 + 14)} y={mid.y + u.x * (sp / 2 + 14)} transform={`rotate(${ang} ${mid.x - u.y * (sp / 2 + 14)} ${mid.y + u.x * (sp / 2 + 14)})`} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={600} fill="#e9ecfa" stroke={SFONDO} strokeWidth={3} paintOrder="stroke">
+                      {fmtMetri(distanza(l.a, l.b))}
+                    </text>
+                  )}
+                </>
+              )}
             </g>
           );
         })}
@@ -1176,6 +1329,7 @@ export default function EditorPianta({
       {menu && (
         <div className="ed-menu" role="menu">
           <button type="button" onClick={() => apriForme(null)}>＋ Aggiungi stanza</button>
+          <button type="button" onClick={aggiungiMuretto}>▬ Aggiungi muretto (linea singola)</button>
           <button type="button" onClick={() => { setFocus(undefined); setSezione("stanza"); setMenu(false); }}>🏠 Stanza: misure, porte, PDF</button>
           <button type="button" onClick={() => { setSezione("riepilogo"); setMenu(false); }}>📋 Riepilogo del rilievo</button>
           <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
@@ -1250,6 +1404,7 @@ export default function EditorPianta({
         <ModaleForme
           accanto={!!formeAttacca}
           onForma={aggiungiFormaQui}
+          onLinea={formeAttacca ? undefined : aggiungiMuretto}
           onRilievo={() => {
             const att = formeAttacca;
             setModale(null);
@@ -1346,6 +1501,29 @@ export default function EditorPianta({
           />
         );
       })()}
+      {modale === "muretto" && lineaSel && (
+        <ModaleMuretto
+          lunghezza={aTesto(distanza(lineaSel.a, lineaSel.b))}
+          spessore={String(Math.round(lineaSel.spessore * 1000) / 10).replace(".", ",")}
+          unita={unita}
+          onChiudi={() => setModale(null)}
+          onElimina={() => {
+            elimina();
+            setModale(null);
+          }}
+          onApplica={(l, sp) => {
+            const lun = daTesto(l);
+            const spessore = parseFloat(sp.replace(",", ".")) / 100;
+            onApplica((p) => {
+              let q = p;
+              if (lun > 0) q = impostaLunghezzaLinea(q, lineaSel.id, lun);
+              if (spessore > 0 && spessore <= 1) q = modificaLinea(q, lineaSel.id, { spessore });
+              return q;
+            });
+            setModale(null);
+          }}
+        />
+      )}
       {modale === "stanza" && selValida && stanzaSel && (
         <ModaleStanza
           nome={stanzaSel.nome}

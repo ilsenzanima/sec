@@ -77,7 +77,7 @@ export function leggiRilievoLocale(chiave: string): Progetto | null {
   try {
     const t = localStorage.getItem(chiave);
     const p = t ? leggiProgetto(t) : null;
-    return p && p.stanze.length > 0 ? p : null;
+    return p && (p.stanze.length > 0 || (p.linee?.length ?? 0) > 0) ? p : null;
   } catch {
     return null;
   }

@@ -228,7 +228,7 @@ function Anteprima({ forma }: { forma: Forma }) {
 }
 
 // Scelta della forma della stanza da aggiungere: la prima voce è il rilievo con la fotocamera (AR)
-export function ModaleForme({ accanto, onForma, onRilievo, onChiudi }: { accanto: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onChiudi: () => void }) {
+export function ModaleForme({ accanto, onForma, onRilievo, onLinea, onChiudi }: { accanto: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onLinea?: () => void; onChiudi: () => void }) {
   return (
     <Scheda
       titolo={accanto ? "Stanza accanto al muro" : "Aggiungi una stanza"}
@@ -245,6 +245,12 @@ export function ModaleForme({ accanto, onForma, onRilievo, onChiudi }: { accanto
           <span className="ed-emoji">📷</span>
           <span>Rilievo AR</span>
         </button>
+        {onLinea && (
+          <button type="button" className="ed-cella" onClick={onLinea}>
+            <span className="ed-emoji">▬</span>
+            <span>Muretto (linea singola)</span>
+          </button>
+        )}
         {FORME.map((f) => (
           <button key={f.id} type="button" className="ed-cella" onClick={() => onForma(f)}>
             <Anteprima forma={f} />
@@ -258,3 +264,47 @@ export function ModaleForme({ accanto, onForma, onRilievo, onChiudi }: { accanto
 }
 
 export type { Apertura };
+
+// Muretto (linea singola): lunghezza e spessore
+export function ModaleMuretto({
+  lunghezza,
+  spessore,
+  unita,
+  onApplica,
+  onChiudi,
+  onElimina,
+}: {
+  lunghezza: string;
+  spessore: string;
+  unita: string;
+  onApplica: (lunghezza: string, spessore: string) => void;
+  onChiudi: () => void;
+  onElimina: () => void;
+}) {
+  const [l, setL] = useState(lunghezza);
+  const [sp, setSp] = useState(spessore);
+  return (
+    <Scheda
+      titolo="Modifica muretto"
+      icona="▬"
+      onChiudi={onChiudi}
+      azioni={
+        <>
+          <button type="button" className="ed-b ed-peric" onClick={onElimina}>
+            🗑
+          </button>
+          <button type="button" className="ed-b" onClick={onChiudi}>
+            Annulla
+          </button>
+          <button type="button" className="ed-b ed-ok" onClick={() => onApplica(l, sp)}>
+            Applica
+          </button>
+        </>
+      }
+    >
+      <Numero etichetta="Lunghezza" valore={l} suffisso={unita} onCambia={setL} />
+      <Numero etichetta="Spessore" valore={sp} suffisso="cm" onCambia={setSp} />
+      <p className="ed-nota">Trascina le due estremità per spostarle; con Shift restano in linea retta.</p>
+    </Scheda>
+  );
+}
