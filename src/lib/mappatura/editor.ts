@@ -131,6 +131,7 @@ export function duplicaStanza(p: Progetto, stanzaId: string): Progetto {
     dubbi: [...s.dubbi],
     origine: { x: s.origine.x + 0.5, y: s.origine.y + 0.5 },
     muri,
+    bloccata: undefined, // la copia si può spostare
   };
   return {
     ...p,
@@ -328,6 +329,35 @@ export function aggiungiLinea(p: Progetto, centro: Punto): { prog: Progetto; id:
 
 export function modificaLinea(p: Progetto, id: string, cambia: Partial<Pick<Linea, "a" | "b" | "spessore" | "bloccata">>): Progetto {
   return { ...p, linee: linee(p).map((l) => (l.id === id ? { ...l, ...cambia } : l)) };
+}
+
+// Copia di un muretto, spostata di 50 cm in orizzontale e verticale (non bloccata)
+export function clonaLinea(p: Progetto, id: string): { prog: Progetto; id: string } {
+  const l = linee(p).find((x) => x.id === id);
+  if (!l) return { prog: p, id };
+  const nid = nuovoId();
+  const copia: Linea = { id: nid, a: { x: l.a.x + 0.5, y: l.a.y + 0.5 }, b: { x: l.b.x + 0.5, y: l.b.y + 0.5 }, spessore: l.spessore };
+  return { prog: { ...p, linee: [...linee(p), copia] }, id: nid };
+}
+
+// Clona un muro di una stanza come muretto libero: stessa lunghezza e spessore, spostato di 50 cm verso l'interno
+export function clonaMuroComeMuretto(p: Progetto, stanzaId: string, lato: number): { prog: Progetto; id: string } | null {
+  const s = p.stanze.find((r) => r.id === stanzaId);
+  if (!s || !s.punti[lato]) return null;
+  const w = puntiMondo(s);
+  const a = w[lato];
+  const b = w[(lato + 1) % w.length];
+  const L = distanza(a, b);
+  if (!(L > 0)) return null;
+  const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+  let n = { x: -u.y, y: u.x };
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  if (!dentroPoligono({ x: mid.x + n.x * 0.05, y: mid.y + n.y * 0.05 }, w)) n = { x: -n.x, y: -n.y };
+  const sp = Math.min(0.5, L > 1 ? 0.5 : 0.2);
+  const spessore = p.muri.find((m) => m.id === s.muri[lato])?.spessore ?? SPESSORE_MURO;
+  const nid = nuovoId();
+  const nuova: Linea = { id: nid, a: { x: a.x + n.x * sp, y: a.y + n.y * sp }, b: { x: b.x + n.x * sp, y: b.y + n.y * sp }, spessore };
+  return { prog: { ...p, linee: [...linee(p), nuova] }, id: nid };
 }
 
 export function eliminaLinea(p: Progetto, id: string): Progetto {

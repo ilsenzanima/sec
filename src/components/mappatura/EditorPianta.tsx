@@ -36,6 +36,8 @@ import {
   aggiungiFormaInPunto,
   aggiungiLinea,
   aggiungiLineaDaPunto,
+  clonaLinea,
+  clonaMuroComeMuretto,
   eliminaLinea,
   impostaLunghezzaLinea,
   linee as lineeDi,
@@ -889,6 +891,7 @@ export default function EditorPianta({
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("muretto")} />
+ <Ib icona="⧉" nome="Clona" onClick={() => { const r = clonaLinea(progRef.current, lineaSel.id); onApplica(() => r.prog); setSel({ t: "linea", s: r.id }); }} />
           <Ib icona={lineaSel.bloccata ? "🔓" : "🔒"} nome={lineaSel.bloccata ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => modificaLinea(p, lineaSel.id, { bloccata: !lineaSel.bloccata || undefined }))} />
           <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
         </>
@@ -944,6 +947,7 @@ export default function EditorPianta({
           <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
           <Ib icona="◆" nome="Punto" onClick={() => { aggiungiCostruzione("riferimento"); setModale("apertura"); }} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
+          <Ib icona="⧉" nome="Clona muro" onClick={() => { const r = clonaMuroComeMuretto(progRef.current, s.id, i); if (r) { onApplica(() => r.prog); setSel({ t: "linea", s: r.id }); } }} />
           <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => dividiLatoProg(p, s.id, i))} />
         </>
       );
