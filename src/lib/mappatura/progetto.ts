@@ -25,6 +25,7 @@ export type Stanza = {
   altezzeAngoli?: number[];
   // Bloccata: non si sposta, non si ruota e i suoi angoli e muri non si trascinano (per non muoverla per sbaglio)
   bloccata?: boolean;
+  piano?: string; // id del piano (assente = primo piano dell'elenco)
 };
 
 // Un muro con il suo spessore (metri). I muri stanno nel progetto, i lati delle stanze li richiamano per id.
@@ -34,7 +35,10 @@ export type AllineamentoMuro = "centro" | "interno" | "esterno";
 export type Muro = { id: string; spessore: number; allineamento?: AllineamentoMuro; bloccato?: boolean };
 
 // Linea singola (muretto): un solo muro libero, non chiude una stanza. Coordinate del mondo (metri).
-export type Linea = { id: string; a: Punto; b: Punto; spessore: number; bloccata?: boolean };
+export type Linea = { id: string; a: Punto; b: Punto; spessore: number; bloccata?: boolean; piano?: string };
+
+// Piano dell'edificio: l'ordine nell'elenco è dal basso verso l'alto. Stanze e muretti senza "piano" stanno nel primo.
+export type Piano = { id: string; nome: string };
 
 export const VERSIONE_PROGETTO = 2;
 export const SPESSORE_MURO = 0.1; // m, predefinito (tramezzo)
@@ -46,6 +50,7 @@ export type Progetto = {
   stanze: Stanza[];
   muri: Muro[];
   corrente: string | null; // id della stanza aperta
+  piani?: Piano[]; // assente = un solo piano
   linee?: Linea[]; // muretti (linee singole); assente nei progetti vecchi
 };
 
@@ -638,6 +643,7 @@ function leggiStanza(v: unknown): StanzaLetta | null {
     rotazione: num(s.rotazione) ? s.rotazione : undefined,
     muri,
     ...(s.bloccata === true ? { bloccata: true } : {}),
+    ...(typeof s.piano === "string" && s.piano ? { piano: s.piano } : {}),
     ...(num(s.altezza) && s.altezza > 0 ? { altezza: s.altezza } : {}),
     ...(Array.isArray(s.altezzeAngoli) && s.altezzeAngoli.length === n && s.altezzeAngoli.every((x) => num(x) && x > 0) ? { altezzeAngoli: [...s.altezzeAngoli] } : {}),
   };
@@ -685,8 +691,11 @@ export function leggiProgetto(testo: string): Progetto | null {
     const corrente = stanze.some((s) => s.id === d.corrente) ? (d.corrente as string) : (stanze[0]?.id ?? null);
     const linee: Linea[] = (Array.isArray((d as { linee?: unknown }).linee) ? ((d as { linee?: unknown }).linee as Partial<Linea>[]) : [])
       .filter((l): l is Linea => !!l && typeof l.id === "string" && !!l.id && punto(l.a) && punto(l.b) && num(l.spessore) && l.spessore > 0 && l.spessore <= 1)
-      .map((l) => ({ id: l.id, a: { x: l.a.x, y: l.a.y }, b: { x: l.b.x, y: l.b.y }, spessore: l.spessore, ...(l.bloccata === true ? { bloccata: true } : {}) }));
-    return { versione: 2, stanze, muri, corrente, ...(linee.length ? { linee } : {}) };
+      .map((l) => ({ id: l.id, a: { x: l.a.x, y: l.a.y }, b: { x: l.b.x, y: l.b.y }, spessore: l.spessore, ...(l.bloccata === true ? { bloccata: true } : {}), ...(typeof l.piano === "string" && l.piano ? { piano: l.piano } : {}) }));
+    const piani: Piano[] = (Array.isArray((d as { piani?: unknown }).piani) ? ((d as { piani?: unknown }).piani as Partial<Piano>[]) : [])
+      .filter((x): x is Piano => !!x && typeof x.id === "string" && !!x.id && typeof x.nome === "string")
+      .map((x) => ({ id: x.id, nome: x.nome }));
+    return { versione: 2, stanze, muri, corrente, ...(linee.length ? { linee } : {}), ...(piani.length ? { piani } : {}) };
   } catch {
     return null;
   }

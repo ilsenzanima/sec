@@ -341,3 +341,16 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 /* Pulsante "Accedi con Magazzino" nella pagina di login (è un link, ha l'aspetto di un bottone secondario) */
 .btn-magazzino { display: block; text-align: center; padding: .75rem 1rem; border-radius: 10px; background: var(--surf2); color: var(--testo); text-decoration: none; font-weight: 600; }
 .btn-magazzino:hover { background: #2b3460; }
+
+/* Piani */
+.ed-piani { position: fixed; left: .5rem; bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 210; display: flex; align-items: center; gap: .35rem; }
+.ed-piano-nome { background: var(--surf); color: var(--testo); border: 0; border-radius: 22px; min-height: 44px; padding: 0 1rem; font-size: .95rem; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.ed-piano-nome small { color: var(--muted); font-weight: 400; }
+.ed-piani-menu { position: fixed; left: .5rem; bottom: calc(env(safe-area-inset-bottom) + 140px); z-index: 211; width: min(320px, calc(100vw - 1rem)); max-height: 60dvh; overflow-y: auto; display: flex; flex-direction: column; gap: .4rem; padding: .7rem; border-radius: 16px; background: var(--surf); color: var(--testo); box-shadow: 0 6px 20px rgba(0,0,0,.55); }
+.ed-piani-menu button { background: rgba(255,255,255,.06); color: var(--testo); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; min-height: 42px; padding: .4rem .8rem; text-align: left; font-size: .92rem; }
+.ed-piani-menu button.on { background: #1f9d6b33; border-color: #1f9d6b; }
+.ed-piani-menu button:disabled { opacity: .4; }
+.ed-piani-menu button.ed-peric { color: #ff8b8b; }
+.ed-piani-menu input { flex: 1; min-height: 42px; border-radius: 12px; padding: 0 .7rem; }
+.ed-piani-riga { display: flex; gap: .4rem; }
+.ed-piani-riga > button { flex: 1; }
