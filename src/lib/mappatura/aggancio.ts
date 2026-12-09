@@ -131,3 +131,24 @@ export function agganciaStanza(
   }
   return { dx: 0, dy: 0, guida: null };
 }
+
+// Shift mentre si trascina: il movimento si blocca su una sola direzione, quella (tra assi orizzontale/verticale e
+// direzioni extra, es. i muri vicini) più vicina a dove si sta andando. Restituisce lo spostamento già vincolato.
+export function vincolaMovimento(delta: Punto, extra: Punto[] = []): { delta: Punto; dir: Punto } {
+  const dirs: Punto[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }];
+  for (const e of extra) {
+    const l = Math.hypot(e.x, e.y);
+    if (l > 1e-9) dirs.push({ x: e.x / l, y: e.y / l });
+  }
+  let best = dirs[0];
+  let bestAbs = -1;
+  for (const d of dirs) {
+    const a = Math.abs(delta.x * d.x + delta.y * d.y);
+    if (a > bestAbs + 1e-12) {
+      bestAbs = a;
+      best = d;
+    }
+  }
+  const t = delta.x * best.x + delta.y * best.y;
+  return { delta: { x: best.x * t, y: best.y * t }, dir: best };
+}
