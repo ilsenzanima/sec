@@ -179,17 +179,20 @@ export function impostaSpessore(p: Progetto, idMuro: string, spessore: number): 
   return { ...p, muri: esiste ? p.muri.map((m) => (m.id === idMuro ? { ...m, spessore } : m)) : [...p.muri, { id: idMuro, spessore }] };
 }
 
-// Cambia lo spessore di TUTTO il muro: il pezzo scelto e i pezzi in linea che si toccano (anche nelle stanze collegate)
-export function impostaSpessoreMuroIntero(p: Progetto, idMuro: string, spessore: number): Progetto {
-  return muriInLinea(p, idMuro).reduce((q, id) => impostaSpessore(q, id, spessore), p);
+// Cambia lo spessore di TUTTO il muro della stanza scelta (il pezzo scelto e i pezzi in linea che si toccano).
+// Nella stanza adiacente cambia solo il tratto in comune; il resto del suo muro tiene lo spessore.
+export function impostaSpessoreMuroIntero(p: Progetto, idMuro: string, spessore: number, stanzaId?: string): Progetto {
+  return muriInLinea(p, idMuro, stanzaId).reduce((q, id) => impostaSpessore(q, id, spessore), p);
 }
 
-// Tutti i muri (id) che stanno sulla stessa linea di quello dato e si toccano uno dopo l'altro, anche in stanze diverse:
-// è "il muro intero" quando è stato spezzato in più pezzi da angoli o da stanze vicine.
-export function muriInLinea(p: Progetto, idMuro: string, tol: number = 0.005): string[] {
+// I muri (id) della stanza scelta che stanno sulla stessa linea di quello dato e si toccano uno dopo l'altro:
+// è "il muro intero" quando è stato spezzato in più pezzi da angoli o da stanze vicine. Con "stanzaId" si guardano
+// solo i lati di quella stanza (la stanza vicina cambia così solo nel tratto in comune, che ha lo stesso id).
+export function muriInLinea(p: Progetto, idMuro: string, stanzaId?: string, tol: number = 0.005): string[] {
   type L = { id: string; a: Punto; b: Punto };
   const lati: L[] = [];
   for (const s of p.stanze) {
+    if (stanzaId && s.id !== stanzaId) continue;
     const w = puntiMondo(s);
     w.forEach((a, i) => lati.push({ id: s.muri[i], a, b: w[(i + 1) % w.length] }));
   }
