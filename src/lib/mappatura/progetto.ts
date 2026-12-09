@@ -376,6 +376,65 @@ export function pulisciStanza(s: Stanza, tol: number = 0.01): Stanza {
   return r;
 }
 
+// Toglie gli angoli "di spezzatura" rimasti dopo che due stanze si sono accostate e poi allontanate:
+// un angolo con i due lati in linea retta (a meno di 1 cm), dello stesso tipo di muro e senza un angolo di un'altra stanza
+// sopra, non serve a niente e viene tolto. Porte, finestre e punti di riferimento passano sul lato unito.
+export function unisciTratti(p: Progetto, tol: number = RAGGIO_AGGANCIO): Progetto {
+  let out = p;
+  for (let giro = 0; giro < 500; giro++) {
+    let fatto = false;
+    const mondo = out.stanze.map((s) => puntiMondo(s));
+    cerca: for (let si = 0; si < out.stanze.length; si++) {
+      const s = out.stanze[si];
+      const n = s.punti.length;
+      if (n <= 3) continue;
+      for (let i = 0; i < n; i++) {
+        const prima = (i - 1 + n) % n;
+        const A = s.punti[prima];
+        const P = s.punti[i];
+        const B = s.punti[(i + 1) % n];
+        const lAB = distanza(A, B);
+        if (lAB < 1e-6) continue;
+        const perp = Math.abs((P.x - A.x) * (B.y - A.y) - (P.y - A.y) * (B.x - A.x)) / lAB;
+        const t = ((P.x - A.x) * (B.x - A.x) + (P.y - A.y) * (B.y - A.y)) / (lAB * lAB);
+        if (perp > 0.01 || t <= 0 || t >= 1) continue;
+        const mp = out.muri.find((m) => m.id === s.muri[prima]);
+        const mi = out.muri.find((m) => m.id === s.muri[i]);
+        if ((mp?.spessore ?? SPESSORE_MURO) !== (mi?.spessore ?? SPESSORE_MURO) || (mp?.allineamento ?? "centro") !== (mi?.allineamento ?? "centro")) continue;
+        const w = mondo[si][i];
+        if (mondo.some((pts, k) => k !== si && pts.some((q) => distanza(q, w) <= tol))) continue;
+        // unisco i lati prima e i in un lato solo
+        const lungPrima = distanza(A, P);
+        const np = (k: number) => (k < i ? k : k - 1);
+        const punti = s.punti.filter((_, j) => j !== i).map((q) => ({ ...q }));
+        const m = punti.length;
+        const fusione = np(prima);
+        const stati = s.stati.filter((_, j) => j !== i);
+        stati[fusione] = s.stati[prima] === "verificata" && s.stati[i] === "verificata" ? "verificata" : "abbozzata";
+        const aperture = s.aperture.map((ap) => {
+          if (ap.lato === i) return { ...ap, lato: fusione, posizione: ap.posizione + lungPrima };
+          return { ...ap, lato: np(ap.lato) };
+        });
+        const nuova: Stanza = {
+          ...s,
+          punti,
+          originali: punti.map((q) => ({ ...q })),
+          stati,
+          muri: s.muri.filter((_, j) => j !== i),
+          aperture,
+          dubbi: s.dubbi.filter((d) => d !== i).map((d) => (d > i ? d - 1 : d)),
+        };
+        void m;
+        out = { ...out, stanze: out.stanze.map((r, k) => (k === si ? nuova : r)) };
+        fatto = true;
+        break cerca;
+      }
+    }
+    if (!fatto) break;
+  }
+  return out;
+}
+
 // ---- Muri condivisi: riconoscimento automatico ----
 
 type LatoMondo = { s: number; i: number; a: Punto; b: Punto };
@@ -404,6 +463,9 @@ function conMuro(p: Progetto, si: number, lato: number, id: string): Progetto {
 export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): Progetto {
   // 0) niente angoli doppi o spuntoni dentro la stessa stanza
   let p: Progetto = { ...prog, stanze: prog.stanze.map((s) => pulisciStanza(s)) };
+
+  // 0b) via i punti di spezzatura che non servono più (stanze accostate e poi spostate)
+  p = unisciTratti(p, tol);
 
   // 1) separa i muri che non combaciano più
   const visti = new Map<string, LatoMondo>();
