@@ -326,7 +326,7 @@ export function aggiungiLinea(p: Progetto, centro: Punto): { prog: Progetto; id:
   return { prog: { ...p, linee: [...linee(p), nuova] }, id };
 }
 
-export function modificaLinea(p: Progetto, id: string, cambia: Partial<Pick<Linea, "a" | "b" | "spessore">>): Progetto {
+export function modificaLinea(p: Progetto, id: string, cambia: Partial<Pick<Linea, "a" | "b" | "spessore" | "bloccata">>): Progetto {
   return { ...p, linee: linee(p).map((l) => (l.id === id ? { ...l, ...cambia } : l)) };
 }
 

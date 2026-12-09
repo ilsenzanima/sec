@@ -432,7 +432,7 @@ export default function EditorPianta({
     const pr = progRef.current;
     if (t.t === "linea") {
       const l = lineeDi(pr).find((r) => r.id === t.s);
-      if (!l) return null;
+      if (!l || l.bloccata) return null;
       onInizio();
       // ci si aggancia ai punti e ai lati delle stanze e agli estremi degli altri muretti
       const fissiP: Punto[] = [];
@@ -449,6 +449,13 @@ export default function EditorPianta({
     }
     const s = pr.stanze.find((r) => r.id === t.s);
     if (!s) return null;
+    // stanza bloccata, o muro bloccato: non si trascina (il dito sposta la vista)
+    const muroBloccato = (i: number) => !!pr.muri.find((m) => m.id === s.muri[i])?.bloccato;
+    if (t.t === "stanza" || t.t === "punto" || t.t === "lato") {
+      if (s.bloccata) return null;
+      if (t.t === "lato" && muroBloccato(t.i)) return null;
+      if (t.t === "punto" && (muroBloccato(t.i) || muroBloccato((t.i - 1 + s.punti.length) % s.punti.length))) return null;
+    }
     const mondo = puntiMondo(s);
     const p0 = toW(x, y);
     onInizio();
@@ -878,10 +885,11 @@ export default function EditorPianta({
       return (
         <>
           <span className="ed-chip">
-            Muretto
+            Muretto{lineaSel.bloccata ? " 🔒" : ""}
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("muretto")} />
+          <Ib icona={lineaSel.bloccata ? "🔓" : "🔒"} nome={lineaSel.bloccata ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => modificaLinea(p, lineaSel.id, { bloccata: !lineaSel.bloccata || undefined }))} />
           <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
         </>
       );
@@ -898,10 +906,11 @@ export default function EditorPianta({
       ) : (
         <>
           <span className="ed-chip">
-            {s.nome.trim() || "Stanza"}
+            {s.nome.trim() || "Stanza"}{s.bloccata ? " 🔒" : ""}
             <small>{fmtMq(area(s.punti))}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("stanza")} />
+          <Ib icona={s.bloccata ? "🔓" : "🔒"} nome={s.bloccata ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? { ...r, bloccata: !r.bloccata || undefined } : r)) }))} />
           <Ib icona="📐" nome="Misure" onClick={() => { setFocus("misure"); setSezione("stanza"); }} />
           <Ib icona="🚪" nome="Porte e finestre" onClick={() => { setFocus("aperture"); setSezione("stanza"); }} />
           <Ib icona="⧉" nome="Duplica" onClick={() => onApplica((p) => duplicaStanza(p, s.id))} />
@@ -923,13 +932,15 @@ export default function EditorPianta({
     if (selValida.t === "lato") {
       const i = selValida.i;
       const lun = distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]);
+      const bloccatoLato = !!progRef.current.muri.find((m) => m.id === s.muri[i])?.bloccato;
       return (
         <>
           <span className="ed-chip">
-            Muro {i + 1}
+            Muro {i + 1}{bloccatoLato ? " 🔒" : ""}
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
+          <Ib icona={bloccatoLato ? "🔓" : "🔒"} nome={bloccatoLato ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => ({ ...p, muri: p.muri.map((m) => (m.id === s.muri[i] ? { ...m, bloccato: !m.bloccato || undefined } : m)) }))} />
           <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
           <Ib icona="◆" nome="Punto" onClick={() => { aggiungiCostruzione("riferimento"); setModale("apertura"); }} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
@@ -1174,7 +1185,7 @@ export default function EditorPianta({
         {stanzeS.map(({ s, w, sgn, centro, sel_ }) => (
           <g key={`t${s.id}`} style={{ pointerEvents: "none" }}>
             <text x={centro.x} y={centro.y - 10} textAnchor="middle" dominantBaseline="middle" fontSize={13} fontWeight={300} letterSpacing={4} fill="#b4a8ff">
-              {(s.nome.trim() || "Stanza").toUpperCase()}
+              {(s.nome.trim() || "Stanza").toUpperCase()}{s.bloccata ? " 🔒" : ""}
             </text>
             <text x={centro.x} y={centro.y + 12} textAnchor="middle" dominantBaseline="middle" fontSize={17} fontWeight={600} fill="#e9ecfa">
               {fmtMq(area(s.punti))}
@@ -1579,7 +1590,7 @@ export default function EditorPianta({
         <ModaleStanza
           nome={stanzaSel.nome}
           onNome={(nome) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? { ...r, nome } : r)) }), "t:nome")}
-          onRuota={(g) => onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
+          onRuota={(g) => stanzaSel.bloccata ? undefined : onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
           altezza={stanzaSel.altezza}
           altezzeAngoli={stanzaSel.altezzeAngoli && stanzaSel.altezzeAngoli.length === stanzaSel.punti.length ? stanzaSel.altezzeAngoli : undefined}
           nAngoli={stanzaSel.punti.length}
