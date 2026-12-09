@@ -17,7 +17,7 @@ import {
   allineamentoDi,
   dividiLatoProg,
   impostaAllineamento,
-  impostaSpessore,
+  impostaSpessoreMuroIntero,
   normalizzaMuri,
   riagganciaApertura,
   ruotaStanza,
@@ -1443,7 +1443,7 @@ export default function EditorPianta({
               const L = daTesto(e.lunghezza);
               if (L > 0 && Math.abs(L - lun) > 1e-6) onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
               const sp = parseFloat(e.spessore.replace(",", ".")) / 100;
-              if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessore(p, idMuro, sp), "t:spessore");
+              if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessoreMuroIntero(p, idMuro, sp), "t:spessore");
               const al = invertiAl ? scambia(e.allineamento) : e.allineamento;
               if (al !== allineamentoDi(prog, idMuro)) onApplica((p) => impostaAllineamento(p, idMuro, al));
               setLatoQuota((m) => ({ ...m, [idMuro]: e.mostra ? e.lato : "nascosta" }));

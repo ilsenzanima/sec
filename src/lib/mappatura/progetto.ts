@@ -179,6 +179,51 @@ export function impostaSpessore(p: Progetto, idMuro: string, spessore: number): 
   return { ...p, muri: esiste ? p.muri.map((m) => (m.id === idMuro ? { ...m, spessore } : m)) : [...p.muri, { id: idMuro, spessore }] };
 }
 
+// Cambia lo spessore di TUTTO il muro: il pezzo scelto e i pezzi in linea che si toccano (anche nelle stanze collegate)
+export function impostaSpessoreMuroIntero(p: Progetto, idMuro: string, spessore: number): Progetto {
+  return muriInLinea(p, idMuro).reduce((q, id) => impostaSpessore(q, id, spessore), p);
+}
+
+// Tutti i muri (id) che stanno sulla stessa linea di quello dato e si toccano uno dopo l'altro, anche in stanze diverse:
+// è "il muro intero" quando è stato spezzato in più pezzi da angoli o da stanze vicine.
+export function muriInLinea(p: Progetto, idMuro: string, tol: number = 0.005): string[] {
+  type L = { id: string; a: Punto; b: Punto };
+  const lati: L[] = [];
+  for (const s of p.stanze) {
+    const w = puntiMondo(s);
+    w.forEach((a, i) => lati.push({ id: s.muri[i], a, b: w[(i + 1) % w.length] }));
+  }
+  const dentro = new Set<number>();
+  lati.forEach((l, k) => l.id === idMuro && dentro.add(k));
+  const lungo = (l: L) => distanza(l.a, l.b);
+  const tocca = (x: Punto, y: L) => distanza(x, y.a) <= tol || distanza(x, y.b) <= tol;
+  const inLinea = (u: L, v: L) => {
+    const Lu = lungo(u);
+    const Lv = lungo(v);
+    if (Lu < 1e-6 || Lv < 1e-6) return false;
+    const cross = ((u.b.x - u.a.x) * (v.b.y - v.a.y) - (u.b.y - u.a.y) * (v.b.x - v.a.x)) / (Lu * Lv);
+    if (Math.abs(cross) > 0.01) return false; // più di ~0,6° di differenza
+    const perp = Math.abs(((v.a.x - u.a.x) * (u.b.y - u.a.y) - (v.a.y - u.a.y) * (u.b.x - u.a.x)) / Lu);
+    return perp <= tol * 2;
+  };
+  let cresciuto = true;
+  while (cresciuto) {
+    cresciuto = false;
+    lati.forEach((v, k) => {
+      if (dentro.has(k)) return;
+      for (const j of dentro) {
+        const u = lati[j];
+        if ((tocca(v.a, u) || tocca(v.b, u)) && inLinea(u, v)) {
+          dentro.add(k);
+          cresciuto = true;
+          return;
+        }
+      }
+    });
+  }
+  return [...new Set([...dentro].map((k) => lati[k].id))];
+}
+
 // La stanza con cui il lato i della stanza è condiviso (null se il muro è solo suo)
 export function stanzaCondivisa(p: Progetto, stanzaId: string, lato: number): Stanza | null {
   const s = p.stanze.find((x) => x.id === stanzaId);
