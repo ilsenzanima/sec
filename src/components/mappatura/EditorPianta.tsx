@@ -41,6 +41,7 @@ import {
   eliminaStanza,
   FORME,
   impostaLunghezzaLato,
+  LARGHEZZA_APERTURA,
   latoVicinoMondo,
   modificaApertura,
   puntiMondo,
@@ -796,6 +797,7 @@ export default function EditorPianta({
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
           <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
+          <Ib icona="◆" nome="Punto" onClick={() => { aggiungiCostruzione("riferimento"); setModale("apertura"); }} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
           <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))} />
         </>
@@ -808,7 +810,7 @@ export default function EditorPianta({
       <>
         <span className="ed-chip">
           {NOME_APERTURA[ap.tipo]} {sigla}
-          <small>{fmtMetri(ap.larghezza)}</small>
+          <small>{ap.tipo === "riferimento" ? (ap.altezza ? `alto ${fmtMetri(ap.altezza)}` : "riferimento") : fmtMetri(ap.larghezza)}</small>
         </span>
         <Ib icona="✎" nome="Modifica" onClick={() => setModale("apertura")} />
         <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
@@ -901,6 +903,24 @@ export default function EditorPianta({
                 if (!P || !Q) return null;
                 const lun = distanza(s.punti[a.lato], s.punti[(a.lato + 1) % w.length]);
                 const [t0, t1] = trattoApertura(a, lun);
+                if (a.tipo === "riferimento") {
+                  // punto intermedio: un rombo sul muro con la sigla; non interrompe il muro
+                  const cx = P.x + (Q.x - P.x) * t0 + (spostaMuro.get(s.muri[a.lato])?.x ?? 0);
+                  const cy = P.y + (Q.y - P.y) * t0 + (spostaMuro.get(s.muri[a.lato])?.y ?? 0);
+                  const sel_ = selValida?.t === "apertura" && selValida.s === s.id && selValida.id === a.id;
+                  const rr = sel_ ? 7.5 : 6;
+                  const ln = Math.hypot(Q.x - P.x, Q.y - P.y) || 1;
+                  const nn = interno((Q.x - P.x) / ln, (Q.y - P.y) / ln, sgn);
+                  return (
+                    <g key={a.id}>
+                      {sel_ && <circle cx={cx} cy={cy} r={13} fill="none" stroke={VERDE} strokeWidth={2.5} />}
+                      <path d={`M${cx} ${cy - rr}L${cx + rr} ${cy}L${cx} ${cy + rr}L${cx - rr} ${cy}Z`} fill={sel_ ? VERDE : "#ffd166"} stroke={SFONDO} strokeWidth={1.5} />
+                      <text x={cx + nn.x * 18} y={cy + nn.y * 18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#ffd166">
+                        {sig[a.id]}
+                      </text>
+                    </g>
+                  );
+                }
                 if (t1 <= t0) return null;
                 const x0 = P.x + (Q.x - P.x) * t0;
                 const y0 = P.y + (Q.y - P.y) * t0;
@@ -1283,7 +1303,7 @@ export default function EditorPianta({
             }}
             onApplica={(e) => {
               const W0 = daTesto(e.larghezza);
-              const larghezza = Math.min(W0 > 0.05 ? W0 : ap.larghezza, lun);
+              const larghezza = e.tipo === "riferimento" ? 0 : Math.min(W0 > 0.05 ? W0 : ap.larghezza > 0.05 ? ap.larghezza : LARGHEZZA_APERTURA[e.tipo], lun);
               const A = daTesto(e.a);
               const B = daTesto(e.b);
               const pos = e.ultimo === "b" && B >= 0 ? lun - larghezza - B : A >= 0 ? A : ap.posizione;

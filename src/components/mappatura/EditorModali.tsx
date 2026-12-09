@@ -144,7 +144,7 @@ export function ModaleApertura({
     >
       <Scelta
         valore={v.tipo}
-        opzioni={[["porta", "Porta"], ["finestra", "Finestra"], ["passaggio", "Foro"]]}
+        opzioni={[["porta", "Porta"], ["finestra", "Finestra"], ["passaggio", "Foro"], ["riferimento", "Punto"]]}
         onCambia={(tipo) => setV({ ...v, tipo })}
       />
       {v.tipo === "porta" && (
@@ -161,9 +161,10 @@ export function ModaleApertura({
         </>
       )}
       <Numero etichetta={`Dall'angolo ${angoloA}`} valore={v.a} suffisso={unita} onCambia={(a) => setV({ ...v, a, ultimo: "a" })} />
-      <Numero etichetta="Larghezza" valore={v.larghezza} suffisso={unita} onCambia={(larghezza) => setV({ ...v, larghezza })} />
+      {v.tipo !== "riferimento" && <Numero etichetta="Larghezza" valore={v.larghezza} suffisso={unita} onCambia={(larghezza) => setV({ ...v, larghezza })} />}
       <Numero etichetta={`Dall'angolo ${angoloB}`} valore={v.b} suffisso={unita} onCambia={(b) => setV({ ...v, b, ultimo: "b" })} />
-      <Numero etichetta="Altezza (facoltativa)" valore={v.altezza} suffisso={unita} onCambia={(altezza) => setV({ ...v, altezza })} />
+      {v.tipo === "riferimento" && <p className="ed-nota">Punto sul muro che non lo spezza: serve da riferimento (per esempio per porte e finestre, o dove il tetto è più alto).</p>}
+      <Numero etichetta={v.tipo === "riferimento" ? "Altezza in questo punto (facoltativa)" : "Altezza (facoltativa)"} valore={v.altezza} suffisso={unita} onCambia={(altezza) => setV({ ...v, altezza })} />
     </Scheda>
   );
 }
