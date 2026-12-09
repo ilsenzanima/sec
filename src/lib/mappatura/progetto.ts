@@ -214,9 +214,10 @@ function conPunto(s: Stanza, i: number, nuovo: Punto): Stanza {
   };
 }
 
-// Sposta un angolo e, con lui, gli angoli delle altre stanze che erano nello stesso punto:
-// i muri condivisi restano attaccati e le aperture seguono i lati.
-export function spostaPuntoProg(p: Progetto, stanzaId: string, i: number, nuovo: Punto): Progetto {
+// Sposta un angolo della stanza. Di norma si muove SOLO quell'angolo: le stanze vicine restano dove sono e, se il muro
+// non combacia più, a fine trascinamento (normalizzaMuri) smette di essere condiviso.
+// Con "collegati" si muovono anche gli angoli delle altre stanze che erano nello stesso punto.
+export function spostaPuntoProg(p: Progetto, stanzaId: string, i: number, nuovo: Punto, collegati = false): Progetto {
   const s = p.stanze.find((x) => x.id === stanzaId);
   if (!s || !s.punti[i]) return p;
   const vecchioW = aMondo(s, s.punti[i]);
@@ -225,6 +226,7 @@ export function spostaPuntoProg(p: Progetto, stanzaId: string, i: number, nuovo:
     ...p,
     stanze: p.stanze.map((r) => {
       if (r.id === stanzaId) return conPunto(r, i, nuovo);
+      if (!collegati) return r;
       let out = r;
       r.punti.forEach((q, j) => {
         if (distanza(aMondo(r, q), vecchioW) <= TOLLERANZA_COINCIDENZA) out = conPunto(out, j, daMondo(r, nuovoW));
