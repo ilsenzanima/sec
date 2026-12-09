@@ -354,3 +354,5 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-piani-menu input { flex: 1; min-height: 42px; border-radius: 12px; padding: 0 .7rem; }
 .ed-piani-riga { display: flex; gap: .4rem; }
 .ed-piani-riga > button { flex: 1; }
+.ed-ic-on { outline: 2px solid #8fb4ff; }
+.ed-ic:not(.ed-ic-on) { }
