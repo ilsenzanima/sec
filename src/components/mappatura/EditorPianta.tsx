@@ -33,7 +33,9 @@ import { ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, 
 import {
   aggiungiApertura,
   aggiungiForma,
+  aggiungiFormaInPunto,
   aggiungiLinea,
+  aggiungiLineaDaPunto,
   eliminaLinea,
   impostaLunghezzaLinea,
   linee as lineeDi,
@@ -149,6 +151,7 @@ export default function EditorPianta({
   const selRef = useRef<Sel>(null);
   const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto">(null);
   const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
+  const [formeDaPunto, setFormeDaPunto] = useState<Punto | null>(null); // nuova stanza che parte da un punto di riferimento
   const [menu, setMenu] = useState(false);
   const [sezione, setSezione] = useState<Sezione | null>(null);
   const [focus, setFocus] = useState<"misure" | "aperture" | undefined>(undefined);
@@ -704,7 +707,8 @@ export default function EditorPianta({
     const v = vistaRef.current;
     const nuovo = prog.stanze.length + 1;
     const att = formeAttacca;
-    onApplica((p) => aggiungiForma(p, f, { x: v.cx, y: v.cy }, att ?? undefined));
+    const daPunto = formeDaPunto;
+    onApplica((p) => (daPunto ? aggiungiFormaInPunto(p, f, daPunto) : aggiungiForma(p, f, { x: v.cx, y: v.cy }, att ?? undefined)));
     // la stanza appena aggiunta è la "corrente": la si seleziona dopo il rendering
     setTimeout(() => {
       const ultima = progRef.current.stanze[progRef.current.stanze.length - 1];
@@ -712,6 +716,27 @@ export default function EditorPianta({
     }, 0);
     setModale(null);
     setFormeAttacca(null);
+    setFormeDaPunto(null);
+  }
+
+  // punto di riferimento scelto: posizione nel mondo e normale verso l'interno della stanza
+  function puntoRiferimento(s: Stanza, ap: Apertura): { punto: Punto; interno: Punto } | null {
+    const w = puntiMondo(s);
+    const P = w[ap.lato];
+    const Q = w[(ap.lato + 1) % w.length];
+    const lun = distanza(s.punti[ap.lato], s.punti[(ap.lato + 1) % w.length]);
+    if (!P || !Q || !(lun > 0)) return null;
+    const f = ap.posizione / lun;
+    const L = distanza(P, Q) || 1;
+    return { punto: { x: P.x + (Q.x - P.x) * f, y: P.y + (Q.y - P.y) * f }, interno: interno((Q.x - P.x) / L, (Q.y - P.y) / L, segnoGiro(w)) };
+  }
+
+  function muretto_daPunto(s: Stanza, ap: Apertura) {
+    const r = puntoRiferimento(s, ap);
+    if (!r) return;
+    const nuovo = aggiungiLineaDaPunto(progRef.current, r.punto, r.interno);
+    onApplica(() => nuovo.prog);
+    setSel({ t: "linea", s: nuovo.id });
   }
 
   function aggiungiMuretto() {
@@ -721,10 +746,12 @@ export default function EditorPianta({
     setSel({ t: "linea", s: r.id });
     setModale(null);
     setFormeAttacca(null);
+    setFormeDaPunto(null);
     setMenu(false);
   }
 
   function apriForme(attacca: { stanza: string; lato: number } | null) {
+    setFormeDaPunto(null);
     setFormeAttacca(attacca);
     setModale("forme");
     setMenu(false);
@@ -921,6 +948,12 @@ export default function EditorPianta({
           <small>{ap.tipo === "riferimento" ? (ap.altezza ? `alto ${fmtMetri(ap.altezza)}` : "riferimento") : fmtMetri(ap.larghezza)}</small>
         </span>
         <Ib icona="✎" nome="Modifica" onClick={() => setModale("apertura")} />
+        {ap.tipo === "riferimento" && (
+          <>
+            <Ib icona="⬚" nome="Stanza" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setFormeDaPunto(r.punto); setFormeAttacca(null); setModale("forme"); } }} />
+            <Ib icona="▬" nome="Muretto" onClick={() => muretto_daPunto(s, ap)} />
+          </>
+        )}
         <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
       </>
     );
@@ -1403,8 +1436,9 @@ export default function EditorPianta({
       {modale === "forme" && (
         <ModaleForme
           accanto={!!formeAttacca}
+          daPunto={!!formeDaPunto}
           onForma={aggiungiFormaQui}
-          onLinea={formeAttacca ? undefined : aggiungiMuretto}
+          onLinea={formeAttacca || formeDaPunto ? undefined : aggiungiMuretto}
           onRilievo={() => {
             const att = formeAttacca;
             setModale(null);
@@ -1414,6 +1448,7 @@ export default function EditorPianta({
           onChiudi={() => {
             setModale(null);
             setFormeAttacca(null);
+            setFormeDaPunto(null);
           }}
         />
       )}
@@ -1468,8 +1503,21 @@ export default function EditorPianta({
           cerniera: ap.cerniera ?? "sinistra",
           verso: ap.verso ?? "interno",
         };
+        // punti che chiudono i tratti del muro: angolo, punti di riferimento, angolo
+        const nomiRif = sigle(s.aperture);
+        const ancore = [
+          { pos: 0, nome: `angolo ${ap.lato + 1}` },
+          ...s.aperture
+            .filter((a) => a.tipo === "riferimento" && a.lato === ap.lato && a.id !== ap.id)
+            .sort((x, y) => x.posizione - y.posizione)
+            .map((a) => ({ pos: a.posizione, nome: nomiRif[a.id] ?? "R" })),
+          { pos: lun, nome: `angolo ${((ap.lato + 1) % n) + 1}` },
+        ];
+        const intervalli = ancore.slice(0, -1).map((x, i) => ({ da: x.pos, a: ancore[i + 1].pos, nomeDa: x.nome, nomeA: ancore[i + 1].nome }));
         return (
           <ModaleApertura
+            intervalli={intervalli}
+            lunghezzaMuro={lun}
             iniziale={ini}
             angoloA={ap.lato + 1}
             angoloB={((ap.lato + 1) % n) + 1}

@@ -335,3 +335,22 @@ export function impostaLunghezzaLinea(p: Progetto, id: string, lunghezza: number
   const u = L > 0 ? { x: (l.b.x - l.a.x) / L, y: (l.b.y - l.a.y) / L } : { x: 1, y: 0 };
   return modificaLinea(p, id, { b: { x: l.a.x + u.x * lunghezza, y: l.a.y + u.y * lunghezza } });
 }
+
+// ---- Da un punto di riferimento: nuova stanza o nuovo muretto ----
+
+// Stanza nuova con il PRIMO angolo della forma nel punto (mondo, metri): la forma si estende verso destra e in basso
+export function aggiungiFormaInPunto(p: Progetto, forma: Forma, punto: Punto): Progetto {
+  const prog = aggiungiForma(p, forma, punto);
+  const nuova = prog.stanze[prog.stanze.length - 1];
+  if (!nuova || prog.stanze.length !== p.stanze.length + 1) return p;
+  const r0 = aMondo({ origine: { x: 0, y: 0 }, rotazione: nuova.rotazione }, nuova.punti[0]);
+  const origine = { x: punto.x - r0.x, y: punto.y - r0.y };
+  return normalizzaMuri({ ...prog, stanze: prog.stanze.map((x) => (x.id === nuova.id ? { ...x, origine } : x)), corrente: nuova.id });
+}
+
+// Muretto che parte dal punto e va nella direzione "dir" (vettore unitario) per "lunghezza" metri
+export function aggiungiLineaDaPunto(p: Progetto, punto: Punto, dir: Punto, lunghezza = 2): { prog: Progetto; id: string } {
+  const id = nuovoId();
+  const nuova: Linea = { id, a: { x: punto.x, y: punto.y }, b: { x: punto.x + dir.x * lunghezza, y: punto.y + dir.y * lunghezza }, spessore: SPESSORE_MURO };
+  return { prog: { ...p, linee: [...linee(p), nuova] }, id };
+}
