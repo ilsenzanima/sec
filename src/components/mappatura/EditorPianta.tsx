@@ -6,6 +6,7 @@ import { area, distanza, fmtMetri, fmtMq, sigle, trattoApertura, NOME_APERTURA, 
 import {
   agganciaPunto,
   agganciaStanza,
+  vincolaMovimento,
   daMondo,
   TOLLERANZA_COINCIDENZA,
   type Guida,
@@ -63,7 +64,7 @@ type Sel =
 
 type Modifica =
   | { k: "stanza"; id: string; p0: Punto; origine0: Punto; vertici0: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
-  | { k: "punto"; id: string; i: number; p0: Punto; v0: Punto; fissiP: Punto[]; fissiL: Lato[] }
+  | { k: "punto"; id: string; i: number; p0: Punto; v0: Punto; dirs: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
   | { k: "lato"; id: string; i: number; p0: Punto; a0: Punto; b0: Punto; fissiP: Punto[]; fissiL: Lato[] }
   | { k: "apertura"; id: string; aid: number };
 
@@ -154,6 +155,7 @@ export default function EditorPianta({
 
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
   const gesto = useRef<Gesto>({ tipo: "nessuno" });
+  const shiftRef = useRef(false); // Shift premuto (tastiera del PC): vincola il movimento
   const aggRef = useRef({ aggancio, griglia });
   aggRef.current = { aggancio, griglia };
   // con una finestra aperta i tasti (Canc, Esc) non toccano il disegno
@@ -400,7 +402,12 @@ export default function EditorPianta({
     const p0 = toW(x, y);
     onInizio();
     if (t.t === "stanza") return { k: "stanza", id: s.id, p0, origine0: { ...s.origine }, vertici0: mondo, ...fissiDi(pr, s.id, []) };
-    if (t.t === "punto") return { k: "punto", id: s.id, i: t.i, p0, v0: mondo[t.i], ...fissiDi(pr, s.id, [mondo[t.i]]) };
+    if (t.t === "punto") {
+      // con Shift l'angolo può scorrere lungo i suoi due muri (oltre che in orizzontale e verticale)
+      const n = mondo.length;
+      const dirs = [mondo[(t.i + 1) % n], mondo[(t.i - 1 + n) % n]].map((q) => ({ x: q.x - mondo[t.i].x, y: q.y - mondo[t.i].y }));
+      return { k: "punto", id: s.id, i: t.i, p0, v0: mondo[t.i], dirs, ...fissiDi(pr, s.id, [mondo[t.i]]) };
+    }
     if (t.t === "lato") {
       const a0 = mondo[t.i];
       const b0 = mondo[(t.i + 1) % mondo.length];
@@ -414,23 +421,40 @@ export default function EditorPianta({
     const o = opzioni();
     const stanzaAtt = progRef.current.stanze.find((r) => r.id === m.id);
     if (!stanzaAtt) return;
+    const shift = shiftRef.current;
     if (m.k === "punto") {
-      const voluto = { x: m.v0.x + (pw.x - m.p0.x), y: m.v0.y + (pw.y - m.p0.y) };
-      const r = agganciaPunto(voluto, m.fissiP, m.fissiL, o);
+      let voluto = { x: m.v0.x + (pw.x - m.p0.x), y: m.v0.y + (pw.y - m.p0.y) };
+      let r = agganciaPunto(voluto, m.fissiP, m.fissiL, o);
+      if (shift) {
+        // Shift: solo lungo una direzione (orizzontale, verticale o uno dei due muri); senza agganci ai punti, con la griglia sull'asse
+        const c = vincolaMovimento({ x: voluto.x - m.v0.x, y: voluto.y - m.v0.y }, m.dirs);
+        voluto = { x: m.v0.x + c.delta.x, y: m.v0.y + c.delta.y };
+        const passo = o.griglia;
+        if (passo && c.dir.y === 0) voluto = { x: Math.round(voluto.x / passo) * passo, y: voluto.y };
+        else if (passo && c.dir.x === 0) voluto = { x: voluto.x, y: Math.round(voluto.y / passo) * passo };
+        r = { punto: voluto, guida: null };
+      }
       setGuida(r.guida);
       const locale = daMondo(stanzaAtt, r.punto);
       onApplica((p) => spostaPuntoProg(p, m.id, m.i, locale), "drag");
     } else if (m.k === "stanza") {
-      const dx = pw.x - m.p0.x;
-      const dy = pw.y - m.p0.y;
-      const r = agganciaStanza(m.vertici0.map((q) => ({ x: q.x + dx, y: q.y + dy })), m.fissiP, m.fissiL, o);
+      let dx = pw.x - m.p0.x;
+      let dy = pw.y - m.p0.y;
+      if (shift) ({ x: dx, y: dy } = vincolaMovimento({ x: dx, y: dy }).delta);
+      const r = shift ? { dx: 0, dy: 0, guida: null } : agganciaStanza(m.vertici0.map((q) => ({ x: q.x + dx, y: q.y + dy })), m.fissiP, m.fissiL, o);
       setGuida(r.guida);
       const origine = { x: m.origine0.x + dx + r.dx, y: m.origine0.y + dy + r.dy };
       onApplica((p) => spostaStanza(p, m.id, origine), "drag");
     } else if (m.k === "lato") {
-      const dx = pw.x - m.p0.x;
-      const dy = pw.y - m.p0.y;
-      const r = agganciaStanza([{ x: m.a0.x + dx, y: m.a0.y + dy }, { x: m.b0.x + dx, y: m.b0.y + dy }], m.fissiP, m.fissiL, o);
+      let dx = pw.x - m.p0.x;
+      let dy = pw.y - m.p0.y;
+      if (shift) {
+        // Shift: il muro scorre solo lungo la sua perpendicolare o lungo se stesso
+        const L = distanza(m.a0, m.b0) || 1;
+        const u = { x: (m.b0.x - m.a0.x) / L, y: (m.b0.y - m.a0.y) / L };
+        ({ x: dx, y: dy } = vincolaMovimento({ x: dx, y: dy }, [u, { x: -u.y, y: u.x }]).delta);
+      }
+      const r = shift ? { dx: 0, dy: 0, guida: null } : agganciaStanza([{ x: m.a0.x + dx, y: m.a0.y + dy }, { x: m.b0.x + dx, y: m.b0.y + dy }], m.fissiP, m.fissiL, o);
       setGuida(r.guida);
       const a = daMondo(stanzaAtt, { x: m.a0.x + dx + r.dx, y: m.a0.y + dy + r.dy });
       const b = daMondo(stanzaAtt, { x: m.b0.x + dx + r.dx, y: m.b0.y + dy + r.dy });
@@ -514,7 +538,10 @@ export default function EditorPianta({
       gesto.current = { ...g, x: p.x, y: p.y };
       return;
     }
-    if (g.tipo === "modifica" && g.pid === e.pointerId) muoviModifica(g.m, p.x, p.y);
+    if (g.tipo === "modifica" && g.pid === e.pointerId) {
+      shiftRef.current = e.shiftKey;
+      muoviModifica(g.m, p.x, p.y);
+    }
   }
 
   function su(e: React.PointerEvent) {
