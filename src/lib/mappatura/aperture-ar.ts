@@ -17,10 +17,12 @@ export type EsitoAperture = {
   errore?: string;
 };
 
-export function applicaAperture(punti: Punto[], dubbi: number[], marcature: Marcatura[]): EsitoAperture {
+// "riferimenti": indici dei punti che sono punti di riferimento sul muro (non angoli): spariscono dai punti e diventano
+// un punto di riferimento sul muro tra l'angolo prima e quello dopo.
+export function applicaAperture(punti: Punto[], dubbi: number[], marcature: Marcatura[], riferimenti: number[] = []): EsitoAperture {
   const n = punti.length;
   const nessuna: EsitoAperture = { punti, dubbi, aperture: [] };
-  if (!marcature.length) return nessuna;
+  if (!marcature.length && !riferimenti.length) return nessuna;
 
   // un punto che è inizio o fine di un'apertura non è un angolo
   const tolto = new Array<boolean>(n).fill(false);
@@ -28,6 +30,9 @@ export function applicaAperture(punti: Punto[], dubbi: number[], marcature: Marc
     tolto[m.tratto] = true;
     tolto[(m.tratto + 1) % n] = true;
   }
+  // un punto già inizio/fine di un'apertura non può anche essere di riferimento
+  const rifValidi = [...new Set(riferimenti)].filter((i) => i >= 0 && i < n && !tolto[i]).sort((a, b) => a - b);
+  for (const i of rifValidi) tolto[i] = true;
   const tenuti = punti.map((_, i) => i).filter((i) => !tolto[i]);
   if (tenuti.length < 3) return { ...nessuna, errore: "Dopo aver tolto le aperture restano meno di 3 angoli: segna solo i tratti che sono davvero porte o fori." };
 
@@ -64,6 +69,26 @@ export function applicaAperture(punti: Punto[], dubbi: number[], marcature: Marc
       tipo: m.tipo,
       posizione: Math.round(t0 * 1000) / 1000,
       larghezza: Math.round((t1 - t0) * 1000) / 1000,
+    });
+  }
+
+  // punti di riferimento: proiezione sulla linea tra l'angolo prima e quello dopo
+  for (const i of rifValidi) {
+    let p = (i - 1 + n) % n;
+    while (tolto[p]) p = (p - 1 + n) % n;
+    let q = (i + 1) % n;
+    while (tolto[q]) q = (q + 1) % n;
+    const A = punti[p];
+    const B = punti[q];
+    const lung = distanza(A, B);
+    if (!(lung > 0)) return { ...nessuna, errore: "Due angoli coincidono: ripeti il rilievo di quel muro." };
+    const t = ((punti[i].x - A.x) * (B.x - A.x) + (punti[i].y - A.y) * (B.y - A.y)) / lung;
+    aperture.push({
+      id: id++,
+      lato: nuovoIndice.get(p)!,
+      tipo: "riferimento",
+      posizione: Math.round(Math.min(Math.max(t, 0), lung) * 1000) / 1000,
+      larghezza: 0,
     });
   }
 

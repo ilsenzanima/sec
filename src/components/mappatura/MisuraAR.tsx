@@ -245,9 +245,11 @@ function SegnaAperture({
 }) {
   const [marc, setMarc] = useState<Marcatura[]>([]);
   const [scelto, setScelto] = useState<number | null>(null);
+  const [rif, setRif] = useState<number[]>([]); // punti segnati come riferimento
+  const [puntoSc, setPuntoSc] = useState<number | null>(null);
   const n = punti.length;
 
-  const esito = useMemo(() => applicaAperture(punti, dubbi, marc), [punti, dubbi, marc]);
+  const esito = useMemo(() => applicaAperture(punti, dubbi, marc, rif), [punti, dubbi, marc, rif]);
 
   // disegno dall'alto, adattato a 300x300
   const xs = punti.map((p) => p.x);
@@ -269,18 +271,27 @@ function SegnaAperture({
     setScelto(null);
   }
 
+  function segnaRiferimento(si: boolean) {
+    if (puntoSc === null) return;
+    const i = puntoSc;
+    setRif((r) => (si ? [...r.filter((x) => x !== i), i] : r.filter((x) => x !== i)));
+    // un punto non può essere insieme inizio/fine di un'apertura e di riferimento
+    if (si) setMarc((m) => m.filter((x) => x.tratto !== i && (x.tratto + 1) % n !== i));
+    setPuntoSc(null);
+  }
+
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "#0f1226", color: "#fff", display: "flex", flexDirection: "column", padding: "1rem", gap: ".75rem", overflowY: "auto" }}>
       <strong style={{ fontSize: "1.1rem" }}>Segna porte, finestre e fori</strong>
       <span className="muted small">
-        Tocca il tratto tra il punto dove inizia l&apos;apertura e quello dove finisce, poi scegli cos&apos;è. I due punti vengono tolti: resta il muro da angolo ad angolo con l&apos;apertura e le sue misure. Se non ce ne sono, premi Fine.
+        Tocca il tratto tra il punto dove inizia l&apos;apertura e quello dove finisce, poi scegli cos&apos;è. I due punti vengono tolti: resta il muro da angolo ad angolo con l&apos;apertura e le sue misure. Per un punto di riferimento (per esempio dove il tetto è più alto) tocca il punto: non spezza il muro. Se non ce ne sono, premi Fine.
       </span>
       <svg viewBox="0 0 300 300" style={{ width: "100%", maxWidth: 420, alignSelf: "center", background: "rgba(255,255,255,.05)", borderRadius: 12, touchAction: "manipulation" }}>
         {punti.map((p, i) => {
           const a = q(p), b = q(punti[(i + 1) % n]);
           const t = tipoDi(i);
           return (
-            <g key={i} onClick={() => setScelto(i)}>
+            <g key={i} onClick={() => { setScelto(i); setPuntoSc(null); }}>
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={26} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={scelto === i ? "#f472b6" : colore(t)} strokeWidth={t || scelto === i ? 5 : 2.5} strokeLinecap="round" />
             </g>
@@ -288,11 +299,23 @@ function SegnaAperture({
         })}
         {punti.map((p, i) => {
           const a = q(p);
-          return <circle key={i} cx={a.x} cy={a.y} r={4} fill="#8f7df5" stroke="#0f1226" strokeWidth={1.5} pointerEvents="none" />;
+          const eRif = rif.includes(i);
+          return (
+            <g key={i} onClick={() => { setPuntoSc(i); setScelto(null); }}>
+              <circle cx={a.x} cy={a.y} r={14} fill="transparent" />
+              <circle cx={a.x} cy={a.y} r={puntoSc === i ? 7 : 4} fill={eRif ? "#fbbf24" : "#8f7df5"} stroke={puntoSc === i ? "#f472b6" : "#0f1226"} strokeWidth={1.5} />
+            </g>
+          );
         })}
       </svg>
 
-      {scelto !== null ? (
+      {puntoSc !== null ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem" }}>
+          <span style={{ width: "100%" }}>Punto {puntoSc + 1}: è un angolo o un punto di riferimento sul muro?</span>
+          <button type="button" onClick={() => segnaRiferimento(true)}>◆ Punto di riferimento</button>
+          <button type="button" className="secondary" onClick={() => segnaRiferimento(false)}>Angolo</button>
+        </div>
+      ) : scelto !== null ? (
         <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem" }}>
           <span style={{ width: "100%" }}>
             Tratto lungo {fmtMetri(distanza(punti[scelto], punti[(scelto + 1) % n]))}: cos&apos;è?
@@ -304,13 +327,13 @@ function SegnaAperture({
         </div>
       ) : (
         <span className="muted small">
-          {marc.length ? `${marc.length} ${marc.length === 1 ? "apertura segnata" : "aperture segnate"}.` : "Nessuna apertura segnata."}
+          {marc.length || rif.length ? `${marc.length} ${marc.length === 1 ? "apertura segnata" : "aperture segnate"}, ${rif.length} ${rif.length === 1 ? "punto di riferimento" : "punti di riferimento"}.` : "Nessuna apertura segnata."}
         </span>
       )}
 
       {esito.aperture.map((a) => (
         <span key={a.id} className="small">
-          {NOME_APERTURA[a.tipo]}: a {fmtMetri(a.posizione)} dall&apos;angolo, larga {fmtMetri(a.larghezza)}
+          {NOME_APERTURA[a.tipo]}: a {fmtMetri(a.posizione)} dall&apos;angolo{a.tipo === "riferimento" ? "" : `, larga ${fmtMetri(a.larghezza)}`}
         </span>
       ))}
       {esito.errore && <p className="error">{esito.errore}</p>}
