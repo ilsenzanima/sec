@@ -27,6 +27,7 @@ import {
   type Progetto,
   type Stanza,
 } from "@/lib/mappatura/progetto";
+import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
 import { ModaleApertura, ModaleForme, ModaleLinea, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
   aggiungiApertura,
@@ -664,7 +665,15 @@ export default function EditorPianta({
     const a = r?.s.aperture.find((x) => x.id === selValida.id);
     return r && a ? { s: r.s, a, w: r.w, sgn: r.sgn } : null;
   })();
-  // spessore dalla parte scelta: lo spostamento (in pixel) è lo stesso per le stanze che condividono il muro
+  // spessore dalla parte scelta (dentro/fuori/centro). Riferimento: la faccia di un muro sottile come gli altri della stanza.
+  // "dentro": la faccia esterna resta dov'è per i muri vicini e lo spessore in più va solo verso l'interno ("fuori": al contrario).
+  // Lo spostamento (in pixel) è lo stesso per le stanze che condividono il muro.
+  const spPx = (id: string) => Math.max(4, spessoreDi(prog, id) * v.k);
+  const meta0 = new Map<string, number>(); // mezzo spessore "normale" di ogni muro: il più sottile tra i muri delle stanze che lo usano
+  for (const s of prog.stanze) {
+    const sottile = Math.min(...s.muri.map(spPx)) / 2;
+    for (const id of s.muri) meta0.set(id, Math.min(meta0.get(id) ?? Infinity, sottile));
+  }
   const spostaMuro = new Map<string, Punto>();
   for (const { s, w, sgn } of stanzeS) {
     w.forEach((q, i) => {
@@ -675,7 +684,7 @@ export default function EditorPianta({
       const lungPx = distanza(q, r) || 1;
       if (al === "centro") return void spostaMuro.set(id, { x: 0, y: 0 });
       const nIn = interno((r.x - q.x) / lungPx, (r.y - q.y) / lungPx, sgn);
-      const d = (Math.max(4, spessoreDi(prog, id) * v.k) / 2) * (al === "interno" ? 1 : -1);
+      const d = (spPx(id) / 2 - (meta0.get(id) ?? 0)) * (al === "interno" ? 1 : -1);
       spostaMuro.set(id, { x: nIn.x * d, y: nIn.y * d });
     });
   }
@@ -805,57 +814,54 @@ export default function EditorPianta({
           <polygon key={`f${s.id}`} points={w.map((q) => `${q.x},${q.y}`).join(" ")} fill={scelta ? FLOOR_SEL : FLOOR} />
         ))}
 
-        {/* 2) muri pieni, in scala: dove c'è una porta, una finestra o un foro il muro è interrotto (vuoto tra due tratti) */}
-        {stanzeS.map(({ s, w }) => (
-          <g key={`m${s.id}`} style={{ pointerEvents: "none" }}>
-            {w.map((q, i) => {
-              const r = w[(i + 1) % w.length];
-              const idMuro = s.muri[i];
-              const sp = Math.max(4, spessoreDi(prog, idMuro) * v.k);
-              const evid = selValida?.t === "lato" && selValida.s === s.id && selValida.i === i;
-              const lungPx = distanza(q, r) || 1;
-              const ux = (r.x - q.x) / lungPx;
-              const uy = (r.y - q.y) / lungPx;
-              // intervalli (0..1 sul muro) occupati dalle aperture di QUALSIASI stanza che usa questo muro
-              const vuoti = (varchi.get(idMuro) ?? [])
-                .map(([a, b]) => {
-                  const t = (p: Punto) => ((p.x - q.x) * ux + (p.y - q.y) * uy) / lungPx;
-                  return [Math.min(Math.max(Math.min(t(a), t(b)), 0), 1), Math.min(Math.max(Math.max(t(a), t(b)), 0), 1)] as [number, number];
-                })
-                .filter(([a, b]) => b > a)
-                .sort((x, y) => x[0] - y[0]);
-              const pezzi: [number, number][] = [];
-              let da = 0;
-              for (const [a, b] of vuoti) {
-                if (a > da) pezzi.push([da, a]);
-                da = Math.max(da, b);
-              }
-              if (da < 1) pezzi.push([da, 1]);
-              return (
-                <g key={i} transform={`translate(${spostaMuro.get(idMuro)?.x ?? 0} ${spostaMuro.get(idMuro)?.y ?? 0})`}>
-                  {evid && <line x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke={VERDE} strokeWidth={sp + 9} strokeLinecap="round" opacity={0.85} />}
-                  {pezzi.map(([a, b], j) => {
-                    // agli estremi del muro il tratto si allunga di mezzo spessore (angoli pieni)
-                    const e0 = a === 0 ? sp / 2 : 0;
-                    const e1 = b === 1 ? sp / 2 : 0;
-                    return (
-                      <line
-                        key={j}
-                        x1={q.x + (r.x - q.x) * a - ux * e0}
-                        y1={q.y + (r.y - q.y) * a - uy * e0}
-                        x2={q.x + (r.x - q.x) * b + ux * e1}
-                        y2={q.y + (r.y - q.y) * b + uy * e1}
-                        stroke={MURO}
-                        strokeWidth={sp}
-                        strokeLinecap="butt"
-                      />
-                    );
-                  })}
-                </g>
-              );
-            })}
-          </g>
-        ))}
+        {/* 2) muri pieni, in scala: negli angoli i bordi dei muri si incontrano (niente sbordi); dove c'è una porta, una finestra o un foro il muro è interrotto */}
+        {stanzeS.map(({ s, w, sgn }) => {
+          const muriPx: MuroPx[] = w.map((q, i) => ({
+            a: q,
+            b: w[(i + 1) % w.length],
+            spessore: Math.max(4, spessoreDi(prog, s.muri[i]) * v.k),
+            scarto: spostaMuro.get(s.muri[i]) ?? { x: 0, y: 0 },
+          }));
+          const angoli = angoliMuri(muriPx, sgn);
+          return (
+            <g key={`m${s.id}`} style={{ pointerEvents: "none" }}>
+              {w.map((q, i) => {
+                const r = w[(i + 1) % w.length];
+                const idMuro = s.muri[i];
+                const m = muriPx[i];
+                const evid = selValida?.t === "lato" && selValida.s === s.id && selValida.i === i;
+                const lungPx = distanza(q, r) || 1;
+                const ux = (r.x - q.x) / lungPx;
+                const uy = (r.y - q.y) / lungPx;
+                // intervalli (0..1 sul muro) occupati dalle aperture di QUALSIASI stanza che usa questo muro
+                const vuoti = (varchi.get(idMuro) ?? [])
+                  .map(([a, b]) => {
+                    const t = (p: Punto) => ((p.x - q.x) * ux + (p.y - q.y) * uy) / lungPx;
+                    return [Math.min(Math.max(Math.min(t(a), t(b)), 0), 1), Math.min(Math.max(Math.max(t(a), t(b)), 0), 1)] as [number, number];
+                  })
+                  .filter(([a, b]) => b > a)
+                  .sort((x, y) => x[0] - y[0]);
+                const pezzi: [number, number][] = [];
+                let da = 0;
+                for (const [a, b] of vuoti) {
+                  if (a > da) pezzi.push([da, a]);
+                  da = Math.max(da, b);
+                }
+                if (da < 1) pezzi.push([da, 1]);
+                return (
+                  <g key={i}>
+                    {evid && (
+                      <line x1={q.x + m.scarto.x} y1={q.y + m.scarto.y} x2={r.x + m.scarto.x} y2={r.y + m.scarto.y} stroke={VERDE} strokeWidth={m.spessore + 9} strokeLinecap="round" opacity={0.85} />
+                    )}
+                    {pezzi.map(([a, b], j) => (
+                      <polygon key={j} points={poligonoTratto(m, angoli[i], sgn, a, b).map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ")} fill={MURO} stroke={MURO} strokeWidth={0.6} strokeLinejoin="miter" />
+                    ))}
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })}
 
         {/* 3) porte, finestre e fori: dopo tutti i muri, così il varco su un muro in comune non viene richiuso dalla stanza accanto */}
         {stanzeS.map(({ s, w, sgn, scelta }) => {
