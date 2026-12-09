@@ -1061,28 +1061,30 @@ export default function EditorPianta({
           </g>
         ))}
 
-        {/* quote della porta/finestra scelta: distanze dai due angoli del muro e larghezza */}
-        {aperturaSel &&
-          (() => {
-            const { s, a, w, sgn } = aperturaSel;
-            const P = w[a.lato];
-            const Q = w[(a.lato + 1) % w.length];
-            const lun = distanza(s.punti[a.lato], s.punti[(a.lato + 1) % w.length]);
+        {/* quote sul muro scelto: porta/finestra (distanze dagli angoli e larghezza) oppure catena di quote tra angoli e punti di riferimento */}
+        {(() => {
+          // un punto di riferimento scelto, o un muro scelto che ha punti, mostra le distanze tra punti consecutivi
+          const sulMuro = (r: { s: Stanza; w: Punto[]; sgn: number }, lato: number, evid: (m0: number, m1: number) => boolean) => {
+            const { s, w, sgn } = r;
+            const P = w[lato];
+            const Q = w[(lato + 1) % w.length];
+            const lun = distanza(s.punti[lato], s.punti[(lato + 1) % w.length]);
             if (!P || !Q || !(lun > 0)) return null;
             const ux = (Q.x - P.x) / (distanza(P, Q) || 1);
             const uy = (Q.y - P.y) / (distanza(P, Q) || 1);
             const n = interno(ux, uy, sgn);
             const off = 26;
-            const tratti: [number, number][] = [
-              [0, a.posizione],
-              [a.posizione, a.posizione + a.larghezza],
-              [a.posizione + a.larghezza, lun],
-            ];
+            const pos = [0, ...s.aperture.filter((x) => x.tipo === "riferimento" && x.lato === lato).map((x) => Math.min(Math.max(x.posizione, 0), lun)).sort((x, y) => x - y), lun];
+            const tratti: [number, number][] = pos.slice(1).map((m, i) => [pos[i], m]);
+            return { P, Q, lun, n, off, tratti, evid };
+          };
+          const disegna = (d: NonNullable<ReturnType<typeof sulMuro>>, key: string) => {
+            const { P, Q, lun, n, off, tratti, evid } = d;
             let ang = (Math.atan2(Q.y - P.y, Q.x - P.x) * 180) / Math.PI;
             if (ang > 90 || ang <= -90) ang += 180;
             const pt = (m: number, o: number) => ({ x: P.x + (Q.x - P.x) * (m / lun) + n.x * o, y: P.y + (Q.y - P.y) * (m / lun) + n.y * o });
             return (
-              <g style={{ pointerEvents: "none" }}>
+              <g key={key} style={{ pointerEvents: "none" }}>
                 {tratti.map(([m0, m1], j) => {
                   if (m1 - m0 < 0.004) return null;
                   const A = pt(m0, off);
@@ -1093,13 +1095,14 @@ export default function EditorPianta({
                   const T1 = pt(m0, off + 5);
                   const T2 = pt(m1, off - 5);
                   const T3 = pt(m1, off + 5);
+                  const ev = evid(m0, m1);
                   return (
                     <g key={j}>
-                      <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={j === 1 ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
-                      <line x1={T0.x} y1={T0.y} x2={T1.x} y2={T1.y} stroke={j === 1 ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
-                      <line x1={T2.x} y1={T2.y} x2={T3.x} y2={T3.y} stroke={j === 1 ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
+                      <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={ev ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
+                      <line x1={T0.x} y1={T0.y} x2={T1.x} y2={T1.y} stroke={ev ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
+                      <line x1={T2.x} y1={T2.y} x2={T3.x} y2={T3.y} stroke={ev ? VERDE : "#9aa4c7"} strokeWidth={1.5} />
                       {lunPx > 30 && (
-                        <text x={mid.x + n.x * 11} y={mid.y + n.y * 11} transform={`rotate(${ang} ${mid.x + n.x * 11} ${mid.y + n.y * 11})`} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={j === 1 ? 700 : 500} fill={j === 1 ? VERDE : "#e9ecfa"} stroke={SFONDO} strokeWidth={3} paintOrder="stroke">
+                        <text x={mid.x + n.x * 11} y={mid.y + n.y * 11} transform={`rotate(${ang} ${mid.x + n.x * 11} ${mid.y + n.y * 11})`} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={ev ? 700 : 500} fill={ev ? VERDE : "#e9ecfa"} stroke={SFONDO} strokeWidth={3} paintOrder="stroke">
                           {fmtMetri(m1 - m0)}
                         </text>
                       )}
@@ -1108,7 +1111,27 @@ export default function EditorPianta({
                 })}
               </g>
             );
-          })()}
+          };
+
+          if (aperturaSel) {
+            const { s, a, w, sgn } = aperturaSel;
+            if (a.tipo === "riferimento") {
+              const d = sulMuro({ s, w, sgn }, a.lato, (m0, m1) => Math.abs(m0 - a.posizione) < 1e-6 || Math.abs(m1 - a.posizione) < 1e-6);
+              return d ? disegna(d, "qr") : null;
+            }
+            const lun = distanza(s.punti[a.lato], s.punti[(a.lato + 1) % w.length]);
+            const d = sulMuro({ s, w, sgn }, a.lato, () => false);
+            if (!d || !(lun > 0)) return null;
+            return disegna({ ...d, tratti: [[0, a.posizione], [a.posizione, a.posizione + a.larghezza], [a.posizione + a.larghezza, lun]], evid: (m0) => Math.abs(m0 - a.posizione) < 1e-6 }, "qa");
+          }
+          if (selValida?.t === "lato") {
+            const r = stanzeS.find((x) => x.s.id === selValida.s);
+            if (!r || !r.s.aperture.some((x) => x.tipo === "riferimento" && x.lato === selValida.i)) return null;
+            const d = sulMuro(r, selValida.i, () => false);
+            return d ? disegna(d, "ql") : null;
+          }
+          return null;
+        })()}
 
         {guida && (
           <circle
