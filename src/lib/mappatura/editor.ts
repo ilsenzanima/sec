@@ -210,7 +210,7 @@ export function impostaLunghezzaLato(p: Progetto, stanzaId: string, lato: number
 
 // ---- Porte e finestre ----
 
-export const LARGHEZZA_APERTURA: Record<TipoApertura, number> = { porta: 0.9, finestra: 1.2, passaggio: 1 };
+export const LARGHEZZA_APERTURA: Record<TipoApertura, number> = { porta: 0.9, finestra: 1.2, passaggio: 1, riferimento: 0 };
 
 // Mette una porta/finestra sul lato, con il centro a "t" metri dall'inizio del lato
 export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, tipo: TipoApertura, t: number): Progetto {

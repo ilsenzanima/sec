@@ -134,10 +134,10 @@ export function dividiLato(s: Stanza, i: number, d?: number): Stanza {
     const centro = ap.posizione + ap.larghezza / 2;
     if (centro < mezzo) {
       // resta sul primo tratto, ridotta se sporge oltre il punto di divisione
-      return { ...ap, larghezza: Math.max(0.05, Math.min(ap.larghezza, mezzo - ap.posizione)) };
+      return { ...ap, larghezza: ap.tipo === "riferimento" ? 0 : Math.max(0.05, Math.min(ap.larghezza, mezzo - ap.posizione)) };
     }
     const pos = Math.max(0, ap.posizione - mezzo);
-    return { ...ap, lato: i + 1, posizione: pos, larghezza: Math.min(ap.larghezza, Math.max(0.05, lung - mezzo - pos)) };
+    return { ...ap, lato: i + 1, posizione: pos, larghezza: ap.tipo === "riferimento" ? 0 : Math.min(ap.larghezza, Math.max(0.05, lung - mezzo - pos)) };
   });
 
   return { ...s, punti, stati, aperture, dubbi, muri, originali: punti.map((p) => ({ ...p })) };
@@ -492,7 +492,7 @@ function leggiStanza(v: unknown): StanzaLetta | null {
       Number.isInteger(a.lato) &&
       a.lato >= 0 &&
       a.lato < n &&
-      (a.tipo === "porta" || a.tipo === "finestra" || a.tipo === "passaggio") &&
+      (a.tipo === "porta" || a.tipo === "finestra" || a.tipo === "passaggio" || a.tipo === "riferimento") &&
       num(a.posizione) &&
       num(a.larghezza),
   );
