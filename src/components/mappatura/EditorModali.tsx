@@ -110,6 +110,8 @@ export function ModaleApertura({
   angoloA,
   angoloB,
   unita,
+  intervalli = [],
+  lunghezzaMuro = 0,
   onApplica,
   onChiudi,
   onElimina,
@@ -118,11 +120,29 @@ export function ModaleApertura({
   angoloA: number;
   angoloB: number;
   unita: string;
+  // tratti del muro tra due punti consecutivi (angoli o punti di riferimento), in metri
+  intervalli?: { da: number; a: number; nomeDa: string; nomeA: string }[];
+  lunghezzaMuro?: number;
   onApplica: (e: EsitoApertura) => void;
   onChiudi: () => void;
   onElimina: () => void;
 }) {
   const [v, setV] = useState(iniziale);
+  const [tratto, setTratto] = useState(-1);
+  const k = unita === "cm" ? 100 : 1;
+  const num = (t: string) => parseFloat(t.replace(",", ".")) || 0;
+  const fmt = (m: number) => String(Math.round(m * k * 100) / 100).replace(".", ",");
+  // dal valore di "a" e dalla larghezza capisco in quale tratto cade l'apertura
+  const centro = (num(v.a) + num(v.larghezza) / 2) / k;
+  const trattoAttuale = tratto >= 0 ? tratto : intervalli.findIndex((t) => centro >= t.da - 1e-6 && centro <= t.a + 1e-6);
+  const iv = trattoAttuale >= 0 ? intervalli[trattoAttuale] : undefined;
+  const scelgoTratto = (i: number) => {
+    const t = intervalli[i];
+    const w = num(v.larghezza) / k;
+    const pos = t.da + Math.max((t.a - t.da - w) / 2, 0);
+    setTratto(i);
+    setV({ ...v, a: fmt(pos), b: fmt(Math.max(lunghezzaMuro - pos - w, 0)), ultimo: "a" });
+  };
   return (
     <Scheda
       titolo={`Modifica ${NOME_APERTURA[v.tipo].toLowerCase()}`}
@@ -159,6 +179,23 @@ export function ModaleApertura({
           </div>
           <p className="ed-nota">Sinistra e destra si vedono stando dentro la stanza, di fronte al muro.</p>
         </>
+      )}
+      {intervalli.length > 1 && v.tipo !== "riferimento" && (
+        <div className="ed-riga-scelta">
+          <span>Tra quali punti</span>
+          <div className="ed-scelta">
+            {intervalli.map((t, i) => (
+              <button key={i} type="button" className={i === trattoAttuale ? "on" : ""} onClick={() => scelgoTratto(i)}>
+                {t.nomeDa}–{t.nomeA}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {v.tipo !== "riferimento" && iv && (
+        <p className="ed-nota">
+          Dal punto {iv.nomeDa}: {fmt(num(v.a) / k - iv.da)} {unita}. Dal punto {iv.nomeA}: {fmt(iv.a - num(v.a) / k - num(v.larghezza) / k)} {unita}.
+        </p>
       )}
       <Numero etichetta={`Dall'angolo ${angoloA}`} valore={v.a} suffisso={unita} onCambia={(a) => setV({ ...v, a, ultimo: "a" })} />
       {v.tipo !== "riferimento" && <Numero etichetta="Larghezza" valore={v.larghezza} suffisso={unita} onCambia={(larghezza) => setV({ ...v, larghezza })} />}
@@ -228,10 +265,10 @@ function Anteprima({ forma }: { forma: Forma }) {
 }
 
 // Scelta della forma della stanza da aggiungere: la prima voce è il rilievo con la fotocamera (AR)
-export function ModaleForme({ accanto, onForma, onRilievo, onLinea, onChiudi }: { accanto: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onLinea?: () => void; onChiudi: () => void }) {
+export function ModaleForme({ accanto, daPunto, onForma, onRilievo, onLinea, onChiudi }: { accanto: boolean; daPunto?: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onLinea?: () => void; onChiudi: () => void }) {
   return (
     <Scheda
-      titolo={accanto ? "Stanza accanto al muro" : "Aggiungi una stanza"}
+      titolo={accanto ? "Stanza accanto al muro" : daPunto ? "Stanza dal punto" : "Aggiungi una stanza"}
       icona="⬚"
       onChiudi={onChiudi}
       azioni={
@@ -258,7 +295,7 @@ export function ModaleForme({ accanto, onForma, onRilievo, onLinea, onChiudi }: 
           </button>
         ))}
       </div>
-      <p className="ed-nota">{accanto ? "La nuova stanza nasce attaccata al muro scelto: il muro diventa uno solo." : "La stanza compare al centro della vista."}</p>
+      <p className="ed-nota">{accanto ? "La nuova stanza nasce attaccata al muro scelto: il muro diventa uno solo." : daPunto ? "Il primo angolo della stanza parte dal punto scelto." : "La stanza compare al centro della vista."}</p>
     </Scheda>
   );
 }
