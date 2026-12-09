@@ -665,7 +665,15 @@ export default function EditorPianta({
     const a = r?.s.aperture.find((x) => x.id === selValida.id);
     return r && a ? { s: r.s, a, w: r.w, sgn: r.sgn } : null;
   })();
-  // spessore dalla parte scelta: lo spostamento (in pixel) è lo stesso per le stanze che condividono il muro
+  // spessore dalla parte scelta (dentro/fuori/centro). Riferimento: la faccia di un muro sottile come gli altri della stanza.
+  // "dentro": la faccia esterna resta dov'è per i muri vicini e lo spessore in più va solo verso l'interno ("fuori": al contrario).
+  // Lo spostamento (in pixel) è lo stesso per le stanze che condividono il muro.
+  const spPx = (id: string) => Math.max(4, spessoreDi(prog, id) * v.k);
+  const meta0 = new Map<string, number>(); // mezzo spessore "normale" di ogni muro: il più sottile tra i muri delle stanze che lo usano
+  for (const s of prog.stanze) {
+    const sottile = Math.min(...s.muri.map(spPx)) / 2;
+    for (const id of s.muri) meta0.set(id, Math.min(meta0.get(id) ?? Infinity, sottile));
+  }
   const spostaMuro = new Map<string, Punto>();
   for (const { s, w, sgn } of stanzeS) {
     w.forEach((q, i) => {
@@ -676,7 +684,7 @@ export default function EditorPianta({
       const lungPx = distanza(q, r) || 1;
       if (al === "centro") return void spostaMuro.set(id, { x: 0, y: 0 });
       const nIn = interno((r.x - q.x) / lungPx, (r.y - q.y) / lungPx, sgn);
-      const d = (Math.max(4, spessoreDi(prog, id) * v.k) / 2) * (al === "interno" ? 1 : -1);
+      const d = (spPx(id) / 2 - (meta0.get(id) ?? 0)) * (al === "interno" ? 1 : -1);
       spostaMuro.set(id, { x: nIn.x * d, y: nIn.y * d });
     });
   }
