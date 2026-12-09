@@ -125,7 +125,9 @@ function EditorPiantaBase({
   onUnita,
   onRileva,
   renderPannello,
+  fantasma,
 }: {
+  fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
   prog: Progetto;
   onApplica: (fn: (p: Progetto) => Progetto, chiave?: string) => void;
   onInizio: () => void;
@@ -995,6 +997,20 @@ function EditorPiantaBase({
         <path d={grigliaPath.minori} stroke="#0f1630" strokeWidth={1} fill="none" />
         <path d={grigliaPath.metri} stroke="#19224a" strokeWidth={1} fill="none" />
 
+        {/* 0) il piano sotto, in trasparenza (solo da guardare) */}
+        {fantasma && (
+          <g style={{ pointerEvents: "none" }} opacity={0.4}>
+            {fantasma.stanze.map((ps, i) => (
+              <polygon key={`g${i}`} points={ps.map((q) => { const t = S(q); return `${t.x},${t.y}`; }).join(" ")} fill="#5b8def22" stroke="#8fb4ff" strokeWidth={2} strokeDasharray="6 4" strokeLinejoin="round" />
+            ))}
+            {fantasma.linee.map(([a, b], i) => {
+              const A = S(a);
+              const B = S(b);
+              return <line key={`gl${i}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#8fb4ff" strokeWidth={3} strokeDasharray="6 4" />;
+            })}
+          </g>
+        )}
+
         {/* 1) pavimenti */}
         {stanzeS.map(({ s, w, scelta }) => (
           <polygon key={`f${s.id}`} points={w.map((q) => `${q.x},${q.y}`).join(" ")} fill={scelta ? FLOOR_SEL : FLOOR} />
@@ -1662,12 +1678,20 @@ export default function EditorPianta(props: PropsEditor) {
   const [pianoSc, setPianoSc] = useState<string | null>(null);
   const [menuPiano, setMenuPiano] = useState(false);
   const [nomeMod, setNomeMod] = useState<string | null>(null);
+  const [mostraSotto, setMostraSotto] = useState(true); // piano sotto in trasparenza
 
   // piano mostrato: quello scelto, altrimenti quello della stanza corrente, altrimenti il primo
   const stanzaCorr = prog.stanze.find((x) => x.id === prog.corrente);
   const pianoId = pianoSc && piani.some((q) => q.id === pianoSc) ? pianoSc : stanzaCorr ? pianoDi(prog, stanzaCorr) : piani[0].id;
   const idx = piani.findIndex((q) => q.id === pianoId);
   const vista = useMemo(() => vistaPiano(prog, pianoId), [prog, pianoId]);
+  // il piano sotto (se c'è e l'interruttore è acceso)
+  const idSotto = idx > 0 ? piani[idx - 1].id : null;
+  const fantasma = useMemo(() => {
+    if (!mostraSotto || !idSotto) return undefined;
+    const v = vistaPiano(prog, idSotto);
+    return { stanze: v.stanze.map((s) => puntiMondo(s)), linee: (v.linee ?? []).map((l) => [l.a, l.b] as [Punto, Punto]) };
+  }, [prog, idSotto, mostraSotto]);
 
   // ciò che l'editor fa sul piano mostrato viene rimesso nel progetto intero
   const applicaPiano = useCallback(
@@ -1700,7 +1724,7 @@ export default function EditorPianta(props: PropsEditor) {
 
   return (
     <>
-      <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} />
+      <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} fantasma={fantasma} />
       <div className="ed-piani">
         <button type="button" className="ed-ic" disabled={idx >= piani.length - 1} onClick={() => cambia(piani[idx + 1].id)} aria-label="Piano sopra" title="Piano sopra">
           ▲
@@ -1712,6 +1736,11 @@ export default function EditorPianta(props: PropsEditor) {
         <button type="button" className="ed-ic" disabled={idx <= 0} onClick={() => cambia(piani[idx - 1].id)} aria-label="Piano sotto" title="Piano sotto">
           ▼
         </button>
+        {idx > 0 && (
+          <button type="button" className={`ed-ic${mostraSotto ? " ed-ic-on" : ""}`} onClick={() => setMostraSotto((x) => !x)} aria-label="Mostra il piano sotto in trasparenza" title={mostraSotto ? "Nascondi il piano sotto" : "Mostra il piano sotto"}>
+            👁
+          </button>
+        )}
       </div>
       {menuPiano && (
         <div className="ed-piani-menu">
