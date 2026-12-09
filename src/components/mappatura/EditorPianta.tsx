@@ -1499,6 +1499,7 @@ export default function EditorPianta({
           larghezza: aTesto(ap.larghezza),
           b: aTesto(Math.max(lun - ap.posizione - ap.larghezza, 0)),
           altezza: ap.altezza ? aTesto(ap.altezza) : "",
+          davanzale: ap.davanzale ? aTesto(ap.davanzale) : "",
           ultimo: "a",
           cerniera: ap.cerniera ?? "sinistra",
           verso: ap.verso ?? "interno",
@@ -1534,6 +1535,7 @@ export default function EditorPianta({
               const B = daTesto(e.b);
               const pos = e.ultimo === "b" && B >= 0 ? lun - larghezza - B : A >= 0 ? A : ap.posizione;
               const h = daTesto(e.altezza);
+              const dv = daTesto(e.davanzale);
               onApplica((p) =>
                 modificaApertura(p, s.id, ap.id, (a) => ({
                   ...a,
@@ -1541,6 +1543,7 @@ export default function EditorPianta({
                   larghezza,
                   posizione: Math.min(Math.max(pos, 0), Math.max(lun - larghezza, 0)),
                   altezza: h > 0 ? h : undefined,
+                  davanzale: e.tipo === "finestra" && dv > 0 ? dv : undefined,
                   ...(e.tipo === "porta" ? { cerniera: e.cerniera, verso: e.verso } : {}),
                 })),
               );
@@ -1577,6 +1580,22 @@ export default function EditorPianta({
           nome={stanzaSel.nome}
           onNome={(nome) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? { ...r, nome } : r)) }), "t:nome")}
           onRuota={(g) => onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
+          altezza={stanzaSel.altezza}
+          altezzeAngoli={stanzaSel.altezzeAngoli && stanzaSel.altezzeAngoli.length === stanzaSel.punti.length ? stanzaSel.altezzeAngoli : undefined}
+          nAngoli={stanzaSel.punti.length}
+          unita={unita}
+          onAltezza={(tutta, angoli) =>
+            onApplica((p) => ({
+              ...p,
+              stanze: p.stanze.map((r) => {
+                if (r.id !== stanzaSel.id) return r;
+                const { altezza: _a, altezzeAngoli: _b, ...resto } = r;
+                void _a;
+                void _b;
+                return { ...resto, ...(tutta ? { altezza: tutta } : {}), ...(angoli ? { altezzeAngoli: angoli } : {}) };
+              }),
+            }), "t:altezza")
+          }
           onChiudi={() => setModale(null)}
         />
       )}

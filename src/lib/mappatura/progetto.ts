@@ -20,6 +20,9 @@ export type Stanza = {
   rotazione: number; // radianti
   // Un muro per ogni lato (stesso indice di "stati"). Due lati con lo stesso id sono lo STESSO muro condiviso.
   muri: string[];
+  // Altezza delle pareti (m): una per tutta la stanza, oppure una per angolo (soffitto inclinato; stesso indice di "punti")
+  altezza?: number;
+  altezzeAngoli?: number[];
 };
 
 // Un muro con il suo spessore (metri). I muri stanno nel progetto, i lati delle stanze li richiamano per id.
@@ -144,7 +147,9 @@ export function dividiLato(s: Stanza, i: number, d?: number): Stanza {
     return { ...ap, lato: i + 1, posizione: pos, larghezza: ap.tipo === "riferimento" ? 0 : Math.min(ap.larghezza, Math.max(0.05, lung - mezzo - pos)) };
   });
 
-  return { ...s, punti, stati, aperture, dubbi, muri, originali: punti.map((p) => ({ ...p })) };
+  const h = s.altezzeAngoli && s.altezzeAngoli.length === n ? s.altezzeAngoli : undefined;
+  const altezzeAngoli = h ? [...h.slice(0, i + 1), (h[i] + h[(i + 1) % n]) / 2, ...h.slice(i + 1)] : undefined;
+  return { ...s, punti, stati, aperture, dubbi, muri, originali: punti.map((p) => ({ ...p })), ...(altezzeAngoli ? { altezzeAngoli } : {}) };
 }
 
 // ---- Muri e spessori ----
@@ -351,6 +356,7 @@ function senzaAngolo(s: Stanza, i: number): Stanza {
     muri: s.muri.filter((_, j) => j !== i),
     aperture: s.aperture.filter((a) => a.lato !== i).map((a) => (a.lato > i ? { ...a, lato: a.lato - 1 } : a)),
     dubbi: s.dubbi.filter((d) => d !== i).map((d) => (d > i ? d - 1 : d)),
+    ...(s.altezzeAngoli && s.altezzeAngoli.length === s.punti.length ? { altezzeAngoli: s.altezzeAngoli.filter((_, j) => j !== i) } : {}),
   };
 }
 
@@ -423,6 +429,7 @@ export function unisciTratti(p: Progetto, tol: number = RAGGIO_AGGANCIO): Proget
           muri: s.muri.filter((_, j) => j !== i),
           aperture,
           dubbi: s.dubbi.filter((d) => d !== i).map((d) => (d > i ? d - 1 : d)),
+          ...(s.altezzeAngoli && s.altezzeAngoli.length === n ? { altezzeAngoli: s.altezzeAngoli.filter((_, j) => j !== i) } : {}),
         };
         void m;
         out = { ...out, stanze: out.stanze.map((r, k) => (k === si ? nuova : r)) };
@@ -628,6 +635,8 @@ function leggiStanza(v: unknown): StanzaLetta | null {
     origine: punto(s.origine) ? { x: s.origine.x, y: s.origine.y } : undefined,
     rotazione: num(s.rotazione) ? s.rotazione : undefined,
     muri,
+    ...(num(s.altezza) && s.altezza > 0 ? { altezza: s.altezza } : {}),
+    ...(Array.isArray(s.altezzeAngoli) && s.altezzeAngoli.length === n && s.altezzeAngoli.every((x) => num(x) && x > 0) ? { altezzeAngoli: [...s.altezzeAngoli] } : {}),
   };
 }
 
