@@ -1167,22 +1167,44 @@ function EditorPiantaBase({
                       const F = cerniereAllInizio ? { x: x1, y: y1 } : { x: x0, y: y0 };
                       const tip = { x: H.x + d.x * ww, y: H.y + d.y * ww };
                       const sweep = (F.x - H.x) * (tip.y - H.y) - (F.y - H.y) * (tip.x - H.x) > 0 ? 1 : 0;
+                      const sp = Math.max(3, spMuro * 0.28); // spessore dell'anta
+                      const nx = (tip.y - H.y) / (ww || 1); // perpendicolare all'anta
+                      const ny = -(tip.x - H.x) / (ww || 1);
+                      const anta = [
+                        [H.x + nx * sp / 2, H.y + ny * sp / 2],
+                        [tip.x + nx * sp / 2, tip.y + ny * sp / 2],
+                        [tip.x - nx * sp / 2, tip.y - ny * sp / 2],
+                        [H.x - nx * sp / 2, H.y - ny * sp / 2],
+                      ].map(([x, y]) => `${x},${y}`).join(" ");
                       return (
                         <>
-                          <line x1={H.x} y1={H.y} x2={tip.x} y2={tip.y} stroke={colore} strokeWidth={Math.max(3, spMuro * 0.6)} strokeLinecap="butt" />
-                          <path d={`M ${F.x} ${F.y} A ${ww} ${ww} 0 0 ${sweep} ${tip.x} ${tip.y}`} fill="none" stroke={colore} strokeWidth={1.5} strokeDasharray="4 3" />
+                          {/* soglia: il tratto di muro aperto resta pulito */}
+                          <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1} opacity={0.55} />
+                          {/* spicchio che l'anta spazza aprendosi, poi arco e anta piena */}
+                          <path d={`M ${H.x} ${H.y} L ${F.x} ${F.y} A ${ww} ${ww} 0 0 ${sweep} ${tip.x} ${tip.y} Z`} fill={colore} opacity={0.12} />
+                          <path d={`M ${F.x} ${F.y} A ${ww} ${ww} 0 0 ${sweep} ${tip.x} ${tip.y}`} fill="none" stroke={colore} strokeWidth={1.2} opacity={0.85} />
+                          <polygon points={anta} fill={colore} stroke={SFONDO} strokeWidth={0.8} strokeLinejoin="round" />
+                          <circle cx={H.x} cy={H.y} r={Math.max(2, sp * 0.7)} fill={SFONDO} stroke={colore} strokeWidth={1.2} />
                         </>
                       );
                     })()}
-                    {a.tipo === "finestra" && (
-                      <>
-                        <line x1={x0 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y1={y0 + n.y * (Math.max(spMuro, 9) / 2 - 1)} x2={x1 + n.x * (Math.max(spMuro, 9) / 2 - 1)} y2={y1 + n.y * (Math.max(spMuro, 9) / 2 - 1)} stroke={colore} strokeWidth={1.8} />
-                        <line x1={x0 - n.x * (Math.max(spMuro, 9) / 2 - 1)} y1={y0 - n.y * (Math.max(spMuro, 9) / 2 - 1)} x2={x1 - n.x * (Math.max(spMuro, 9) / 2 - 1)} y2={y1 - n.y * (Math.max(spMuro, 9) / 2 - 1)} stroke={colore} strokeWidth={1.8} />
-                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1.5} />
-                        <line x1={x0 - n.x * (Math.max(spMuro, 9) / 2)} y1={y0 - n.y * (Math.max(spMuro, 9) / 2)} x2={x0 + n.x * (Math.max(spMuro, 9) / 2)} y2={y0 + n.y * (Math.max(spMuro, 9) / 2)} stroke={colore} strokeWidth={1.8} />
-                        <line x1={x1 - n.x * (Math.max(spMuro, 9) / 2)} y1={y1 - n.y * (Math.max(spMuro, 9) / 2)} x2={x1 + n.x * (Math.max(spMuro, 9) / 2)} y2={y1 + n.y * (Math.max(spMuro, 9) / 2)} stroke={colore} strokeWidth={1.8} />
-                      </>
-                    )}
+                    {a.tipo === "finestra" && (() => {
+                      // vetrata: due vetri sottili dentro il muro, riquadro chiaro e cornice ai lati
+                      const sp = Math.max(spMuro, 9);
+                      const h = sp / 2;
+                      const q = (x: number, y: number, k: number) => `${x + n.x * k},${y + n.y * k}`;
+                      return (
+                        <>
+                          <polygon points={`${q(x0, y0, -h)} ${q(x1, y1, -h)} ${q(x1, y1, h)} ${q(x0, y0, h)}`} fill={colore} opacity={0.16} />
+                          <line x1={x0 + n.x * h} y1={y0 + n.y * h} x2={x1 + n.x * h} y2={y1 + n.y * h} stroke={colore} strokeWidth={1.6} />
+                          <line x1={x0 - n.x * h} y1={y0 - n.y * h} x2={x1 - n.x * h} y2={y1 - n.y * h} stroke={colore} strokeWidth={1.6} />
+                          <line x1={x0 + n.x * h * 0.25} y1={y0 + n.y * h * 0.25} x2={x1 + n.x * h * 0.25} y2={y1 + n.y * h * 0.25} stroke={colore} strokeWidth={1.1} />
+                          <line x1={x0 - n.x * h * 0.25} y1={y0 - n.y * h * 0.25} x2={x1 - n.x * h * 0.25} y2={y1 - n.y * h * 0.25} stroke={colore} strokeWidth={1.1} />
+                          <line x1={x0 - n.x * h} y1={y0 - n.y * h} x2={x0 + n.x * h} y2={y0 + n.y * h} stroke={colore} strokeWidth={2} />
+                          <line x1={x1 - n.x * h} y1={y1 - n.y * h} x2={x1 + n.x * h} y2={y1 + n.y * h} stroke={colore} strokeWidth={2} />
+                        </>
+                      );
+                    })()}
                     {a.tipo === "passaggio" && (
                       <>
                         <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1.5} strokeDasharray="5 4" />
