@@ -23,16 +23,18 @@ export type Stanza = {
   // Altezza delle pareti (m): una per tutta la stanza, oppure una per angolo (soffitto inclinato; stesso indice di "punti")
   altezza?: number;
   altezzeAngoli?: number[];
+  // Bloccata: non si sposta, non si ruota e i suoi angoli e muri non si trascinano (per non muoverla per sbaglio)
+  bloccata?: boolean;
 };
 
 // Un muro con il suo spessore (metri). I muri stanno nel progetto, i lati delle stanze li richiamano per id.
 // "allineamento": dove sta lo spessore rispetto alla linea dei punti: centrato (predefinito), tutto verso l'interno o tutto verso
 // l'esterno della PRIMA stanza che usa il muro (solo disegno: aree e materiali non cambiano).
 export type AllineamentoMuro = "centro" | "interno" | "esterno";
-export type Muro = { id: string; spessore: number; allineamento?: AllineamentoMuro };
+export type Muro = { id: string; spessore: number; allineamento?: AllineamentoMuro; bloccato?: boolean };
 
 // Linea singola (muretto): un solo muro libero, non chiude una stanza. Coordinate del mondo (metri).
-export type Linea = { id: string; a: Punto; b: Punto; spessore: number };
+export type Linea = { id: string; a: Punto; b: Punto; spessore: number; bloccata?: boolean };
 
 export const VERSIONE_PROGETTO = 2;
 export const SPESSORE_MURO = 0.1; // m, predefinito (tramezzo)
@@ -161,7 +163,7 @@ export function spessoreDi(p: Progetto, idMuro: string): number {
 // Nuovo muro con le stesse caratteristiche (spessore e allineamento) di un altro
 export function muroCopia(p: Progetto, daId: string, nuovoIdMuro: string): Muro {
   const m = p.muri.find((x) => x.id === daId);
-  return { id: nuovoIdMuro, spessore: m?.spessore ?? SPESSORE_MURO, ...(m?.allineamento ? { allineamento: m.allineamento } : {}) };
+  return { id: nuovoIdMuro, spessore: m?.spessore ?? SPESSORE_MURO, ...(m?.allineamento ? { allineamento: m.allineamento } : {}), ...(m?.bloccato ? { bloccato: true } : {}) };
 }
 
 export function allineamentoDi(p: Progetto, idMuro: string): AllineamentoMuro {
@@ -635,6 +637,7 @@ function leggiStanza(v: unknown): StanzaLetta | null {
     origine: punto(s.origine) ? { x: s.origine.x, y: s.origine.y } : undefined,
     rotazione: num(s.rotazione) ? s.rotazione : undefined,
     muri,
+    ...(s.bloccata === true ? { bloccata: true } : {}),
     ...(num(s.altezza) && s.altezza > 0 ? { altezza: s.altezza } : {}),
     ...(Array.isArray(s.altezzeAngoli) && s.altezzeAngoli.length === n && s.altezzeAngoli.every((x) => num(x) && x > 0) ? { altezzeAngoli: [...s.altezzeAngoli] } : {}),
   };
@@ -655,11 +658,11 @@ export function leggiProgetto(testo: string): Progetto | null {
     }
 
     // muri conosciuti (versione 2)
-    const noti = new Map<string, { spessore: number; allineamento?: AllineamentoMuro }>();
+    const noti = new Map<string, { spessore: number; allineamento?: AllineamentoMuro; bloccato?: boolean }>();
     if (Array.isArray(d.muri)) {
       for (const m of d.muri as Partial<Muro>[]) {
         if (m && typeof m.id === "string" && m.id && num(m.spessore) && m.spessore > 0 && m.spessore <= 1)
-          noti.set(m.id, { spessore: m.spessore, ...(m.allineamento === "interno" || m.allineamento === "esterno" ? { allineamento: m.allineamento } : {}) });
+          noti.set(m.id, { spessore: m.spessore, ...(m.allineamento === "interno" || m.allineamento === "esterno" ? { allineamento: m.allineamento } : {}), ...(m.bloccato === true ? { bloccato: true } : {}) });
       }
     }
 
@@ -676,13 +679,13 @@ export function leggiProgetto(testo: string): Progetto | null {
       for (const id of s.muri) {
         if (presenti.has(id)) continue;
         presenti.add(id);
-        muri.push({ id, spessore: noti.get(id)?.spessore ?? SPESSORE_MURO, ...(noti.get(id)?.allineamento ? { allineamento: noti.get(id)!.allineamento } : {}) });
+        muri.push({ id, spessore: noti.get(id)?.spessore ?? SPESSORE_MURO, ...(noti.get(id)?.allineamento ? { allineamento: noti.get(id)!.allineamento } : {}), ...(noti.get(id)?.bloccato ? { bloccato: true } : {}) });
       }
     }
     const corrente = stanze.some((s) => s.id === d.corrente) ? (d.corrente as string) : (stanze[0]?.id ?? null);
     const linee: Linea[] = (Array.isArray((d as { linee?: unknown }).linee) ? ((d as { linee?: unknown }).linee as Partial<Linea>[]) : [])
       .filter((l): l is Linea => !!l && typeof l.id === "string" && !!l.id && punto(l.a) && punto(l.b) && num(l.spessore) && l.spessore > 0 && l.spessore <= 1)
-      .map((l) => ({ id: l.id, a: { x: l.a.x, y: l.a.y }, b: { x: l.b.x, y: l.b.y }, spessore: l.spessore }));
+      .map((l) => ({ id: l.id, a: { x: l.a.x, y: l.a.y }, b: { x: l.b.x, y: l.b.y }, spessore: l.spessore, ...(l.bloccata === true ? { bloccata: true } : {}) }));
     return { versione: 2, stanze, muri, corrente, ...(linee.length ? { linee } : {}) };
   } catch {
     return null;
