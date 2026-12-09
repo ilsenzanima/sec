@@ -933,7 +933,7 @@ export default function EditorPianta({
           <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
           <Ib icona="◆" nome="Punto" onClick={() => { aggiungiCostruzione("riferimento"); setModale("apertura"); }} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
-          <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => normalizzaMuri(dividiLatoProg(p, s.id, i)))} />
+          <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => dividiLatoProg(p, s.id, i))} />
         </>
       );
     }
