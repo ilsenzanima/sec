@@ -177,6 +177,7 @@ export type Apertura = {
   posizione: number; // m dall'angolo di inizio del lato al bordo dell'apertura
   larghezza: number; // m
   altezza?: number; // m (facoltativa)
+  davanzale?: number; // m da terra (finestre)
   // solo porte: da che parte ha la cerniera, guardando il muro da DENTRO la stanza, e verso dove si apre
   cerniera?: "sinistra" | "destra";
   verso?: "interno" | "esterno";

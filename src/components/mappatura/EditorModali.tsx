@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import type { Apertura, TipoApertura } from "@/lib/mappatura/geometria";
 import { NOME_APERTURA } from "@/lib/mappatura/geometria";
-import { FORME, type Forma } from "@/lib/mappatura/editor";
+import { FORME, MISURE_PREDEFINITE, type Forma } from "@/lib/mappatura/editor";
 
 // Finestre di dialogo dell'editor pianta (si aprono sopra il canvas; la tastiera non le copre perché stanno in alto).
 
@@ -99,6 +99,7 @@ export type EsitoApertura = {
   larghezza: string;
   b: string;
   altezza: string;
+  davanzale: string;
   ultimo: "a" | "b";
   cerniera: "sinistra" | "destra";
   verso: "interno" | "esterno";
@@ -165,7 +166,19 @@ export function ModaleApertura({
       <Scelta
         valore={v.tipo}
         opzioni={[["porta", "Porta"], ["finestra", "Finestra"], ["passaggio", "Foro"], ["riferimento", "Punto"]]}
-        onCambia={(tipo) => setV({ ...v, tipo })}
+        onCambia={(tipo) => {
+          // misure predefinite del nuovo tipo, ma solo dove erano ancora quelle predefinite (o vuote)
+          const vecchia = MISURE_PREDEFINITE[v.tipo];
+          const nuova = MISURE_PREDEFINITE[tipo];
+          const uguale = (t: string, m?: number) => !t.trim() || (m !== undefined && Math.abs(num(t) / k - m) < 0.005);
+          setV({
+            ...v,
+            tipo,
+            larghezza: nuova.larghezza > 0 && uguale(v.larghezza, vecchia.larghezza) ? fmt(nuova.larghezza) : v.larghezza,
+            altezza: uguale(v.altezza, vecchia.altezza) ? (nuova.altezza ? fmt(nuova.altezza) : "") : v.altezza,
+            davanzale: uguale(v.davanzale, vecchia.davanzale) ? (nuova.davanzale ? fmt(nuova.davanzale) : "") : v.davanzale,
+          });
+        }}
       />
       {v.tipo === "porta" && (
         <>
@@ -202,22 +215,40 @@ export function ModaleApertura({
       <Numero etichetta={`Dall'angolo ${angoloB}`} valore={v.b} suffisso={unita} onCambia={(b) => setV({ ...v, b, ultimo: "b" })} />
       {v.tipo === "riferimento" && <p className="ed-nota">Punto sul muro che non lo spezza: serve da riferimento (per esempio per porte e finestre, o dove il tetto è più alto).</p>}
       <Numero etichetta={v.tipo === "riferimento" ? "Altezza in questo punto (facoltativa)" : "Altezza (facoltativa)"} valore={v.altezza} suffisso={unita} onCambia={(altezza) => setV({ ...v, altezza })} />
+      {v.tipo === "finestra" && <Numero etichetta="Davanzale (altezza da terra)" valore={v.davanzale} suffisso={unita} onCambia={(davanzale) => setV({ ...v, davanzale })} />}
     </Scheda>
   );
 }
 
-// Stanza: nome e rotazione
+// Stanza: nome, rotazione e altezza delle pareti (una per tutta la stanza o una per angolo)
 export function ModaleStanza({
   nome,
   onNome,
   onRuota,
+  altezza,
+  altezzeAngoli,
+  nAngoli,
+  unita,
+  onAltezza,
   onChiudi,
 }: {
   nome: string;
   onNome: (n: string) => void;
   onRuota: (gradi: number) => void;
+  altezza: number | undefined; // m, per tutta la stanza
+  altezzeAngoli: number[] | undefined; // m, uno per angolo (soffitto inclinato)
+  nAngoli: number;
+  unita: string;
+  onAltezza: (tutta: number | undefined, angoli: number[] | undefined) => void;
   onChiudi: () => void;
 }) {
+  const k = unita === "cm" ? 100 : 1;
+  const fmt = (m: number | undefined) => (m ? String(Math.round(m * k * 100) / 100).replace(".", ",") : "");
+  const leggi = (t: string) => {
+    const x = parseFloat(t.replace(",", ".")) / k;
+    return x > 0 ? x : undefined;
+  };
+  const perAngolo = !!altezzeAngoli;
   return (
     <Scheda
       titolo="Modifica stanza"
@@ -244,6 +275,37 @@ export function ModaleStanza({
           <button type="button" onClick={() => onRuota(1)}>+1°</button>
         </div>
       </div>
+      <div className="ed-riga-scelta">
+        <span>Altezza pareti</span>
+        <div className="ed-scelta">
+          <button type="button" className={!perAngolo ? "on" : ""} onClick={() => onAltezza(altezza ?? (altezzeAngoli ? Math.max(...altezzeAngoli) : undefined), undefined)}>
+            Uguale
+          </button>
+          <button
+            type="button"
+            className={perAngolo ? "on" : ""}
+            onClick={() => onAltezza(altezza, altezzeAngoli ?? Array.from({ length: nAngoli }, () => altezza ?? 2.7))}
+          >
+            Per angolo
+          </button>
+        </div>
+      </div>
+      {!perAngolo ? (
+        <Numero etichetta="Altezza" valore={fmt(altezza)} suffisso={unita} onCambia={(t) => onAltezza(leggi(t), undefined)} />
+      ) : (
+        <>
+          {altezzeAngoli!.map((h, i) => (
+            <Numero
+              key={i}
+              etichetta={`Altezza all'angolo ${i + 1}`}
+              valore={fmt(h)}
+              suffisso={unita}
+              onCambia={(t) => onAltezza(altezza, altezzeAngoli!.map((x, j) => (j === i ? (leggi(t) ?? 0.01) : x)))}
+            />
+          ))}
+          <p className="ed-nota">Per un soffitto inclinato: ogni angolo ha la sua altezza, tra due angoli la parete sale o scende in linea retta.</p>
+        </>
+      )}
     </Scheda>
   );
 }

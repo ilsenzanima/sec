@@ -191,6 +191,7 @@ export function eliminaAngolo(p: Progetto, stanzaId: string, i: number): Progett
     muri,
     aperture,
     dubbi: s.dubbi.filter((d) => d !== i).map(np),
+    ...(s.altezzeAngoli && s.altezzeAngoli.length === n ? { altezzeAngoli: s.altezzeAngoli.filter((_, j) => j !== i) } : {}),
   };
   return normalizzaMuri({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? nuova : r)) });
 }
@@ -212,7 +213,15 @@ export function impostaLunghezzaLato(p: Progetto, stanzaId: string, lato: number
 
 // ---- Porte e finestre ----
 
-export const LARGHEZZA_APERTURA: Record<TipoApertura, number> = { porta: 0.9, finestra: 1.2, passaggio: 1, riferimento: 0 };
+export const LARGHEZZA_APERTURA: Record<TipoApertura, number> = { porta: 0.8, finestra: 1, passaggio: 1, riferimento: 0 };
+
+// Misure predefinite (m): porta 80x210, finestra 100x100 con davanzale a 100 cm da terra
+export const MISURE_PREDEFINITE: Record<TipoApertura, { larghezza: number; altezza?: number; davanzale?: number }> = {
+  porta: { larghezza: 0.8, altezza: 2.1 },
+  finestra: { larghezza: 1, altezza: 1, davanzale: 1 },
+  passaggio: { larghezza: 1, altezza: 2.1 },
+  riferimento: { larghezza: 0 },
+};
 
 // Mette una porta/finestra sul lato, con il centro a "t" metri dall'inizio del lato
 export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, tipo: TipoApertura, t: number): Progetto {
@@ -223,7 +232,8 @@ export function aggiungiApertura(p: Progetto, stanzaId: string, lato: number, ti
   const larghezza = Math.min(LARGHEZZA_APERTURA[tipo], lun);
   const posizione = Math.min(Math.max(t - larghezza / 2, 0), lun - larghezza);
   const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-  const nuova: Apertura = { id, lato, tipo, posizione, larghezza };
+  const mis = MISURE_PREDEFINITE[tipo];
+  const nuova: Apertura = { id, lato, tipo, posizione, larghezza, ...(mis.altezza ? { altezza: mis.altezza } : {}), ...(mis.davanzale ? { davanzale: mis.davanzale } : {}) };
   return { ...p, stanze: p.stanze.map((r) => (r.id === stanzaId ? { ...r, aperture: [...r.aperture, nuova] } : r)) };
 }
 
