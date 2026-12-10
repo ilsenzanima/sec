@@ -8,7 +8,7 @@
 
 type NativeArPlugin = {
   isSupported(): Promise<{ supported: boolean; status: string }>;
-  measure(options?: { minPoints?: number; maxPoints?: number }): Promise<{
+  measure(options?: { minPoints?: number; maxPoints?: number; autoSnap?: boolean }): Promise<{
     cancelled: boolean;
     distanceMm?: number; // distanza tra i due punti, in millimetri
     points?: { x: number; y: number; z: number }[]; // metri; y = altezza, x e z = pianta
@@ -110,10 +110,11 @@ export function appiattisciSulPiano(pts: P3[]): { x: number; y: number }[] {
 export async function measurePoints(
   minPoints = 3,
   maxPoints = 50,
+  autoSnap = false, // false = il punto dipende solo dal tocco dell'utente (nessun aggancio a superfici rilevate)
 ): Promise<{ punti: { x: number; y: number }[]; dubbi: number[] } | null> {
   const p = plugin();
   if (!p) return null;
-  const r = await p.measure({ minPoints, maxPoints });
+  const r = await p.measure({ minPoints, maxPoints, autoSnap });
   if (r.cancelled || !r.points || r.points.length < minPoints) return null;
   return { punti: appiattisciSulPiano(r.points), dubbi: r.lowConfidence ?? [] };
 }

@@ -37,6 +37,11 @@ export default function MisuraAR({
   const sessioneRef = useRef<XRSession | null>(null);
   const puntiRef = useRef<Punto[]>([]);
   const ultimoHitRef = useRef<Punto | null>(null);
+  const ultimaAltezzaRef = useRef<number | null>(null); // altezza (y) dell'ultimo punto trovato
+  const primaAltezzaRef = useRef<number | null>(null); // altezza del primo punto fissato
+  // Aggancio automatico alle superfici rilevate: spento = il punto dipende solo da dove punta e tocca l'utente
+  const [aggancio, setAggancio] = useState(false);
+  const agganciaRef = useRef(false);
   const [errore, setErrore] = useState<string | null>(null);
   // Dopo il rilievo nativo: passo facoltativo per segnare porte, finestre e fori tra i punti presi
   const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[] } | null>(null);
@@ -61,10 +66,11 @@ export default function MisuraAR({
 
   async function avvia() {
     setErrore(null);
+    agganciaRef.current = aggancio;
     // Nell'app Android: schermata AR nativa (ARCore). Nel browser: WebXR come prima.
     if (await isNativeArAvailable()) {
       try {
-        const pts = await measurePoints(3);
+        const pts = await measurePoints(3, 50, aggancio);
         if (pts) setBozza(pts);
       } catch (e) {
         setErrore(`Misura nativa non riuscita: ${e instanceof Error ? e.message : String(e)}`);
@@ -77,6 +83,8 @@ export default function MisuraAR({
     if (!xr || !overlay || !canvas) return;
     puntiRef.current = [];
     ultimoHitRef.current = null;
+    ultimaAltezzaRef.current = null;
+    primaAltezzaRef.current = null;
     setHud({ punti: [], live: null, mirino: false });
 
     try {
@@ -114,6 +122,24 @@ export default function MisuraAR({
         }
         const pos = f.getHitTestResults(hitSource)[0]?.getPose(spazioRif)?.transform.position;
         ultimoHitRef.current = pos ? { x: pos.x, y: pos.z } : null;
+        ultimaAltezzaRef.current = pos ? pos.y : null;
+        // Senza aggancio, dopo il primo punto: il raggio dal centro dello schermo viene intersecato con il
+        // piano orizzontale del primo punto. Conta solo dove punta l'utente, non cosa riconosce l'app.
+        const h0 = primaAltezzaRef.current;
+        if (!agganciaRef.current && h0 !== null) {
+          const t = f.getViewerPose(spazioRif)?.transform;
+          let libero: Punto | null = null;
+          if (t) {
+            const { x, y, z, w } = t.orientation;
+            const d = { x: -2 * (x * z + w * y), y: -2 * (y * z - w * x), z: -(1 - 2 * (x * x + y * y)) };
+            if (Math.abs(d.y) > 0.05) {
+              const k = (h0 - t.position.y) / d.y;
+              if (k > 0.2 && k < 8) libero = { x: t.position.x + d.x * k, y: t.position.z + d.z * k };
+            }
+          }
+          ultimoHitRef.current = libero;
+          ultimaAltezzaRef.current = libero ? h0 : null;
+        }
 
         // Aggiorna l'interfaccia al massimo ~8 volte al secondo
         if (t - ultimoAgg > 120) {
@@ -134,11 +160,13 @@ export default function MisuraAR({
         const hit = ultimoHitRef.current;
         if (!hit) return;
         const pts = puntiRef.current;
-        // Tocco entro ~2 cm dal primo punto: chiude la stanza (il punto non viene aggiunto)
-        if (pts.length >= 3 && distanza(hit, pts[0]) <= 0.02) {
+        // Tocco entro ~2 cm dal primo punto: chiude la stanza (il punto non viene aggiunto).
+        // Solo con l'aggancio acceso: altrimenti si chiude con «Fine».
+        if (agganciaRef.current && pts.length >= 3 && distanza(hit, pts[0]) <= 0.02) {
           session.end().catch(() => {});
           return;
         }
+        if (pts.length === 0) primaAltezzaRef.current = ultimaAltezzaRef.current;
         puntiRef.current = [...pts, hit];
         setHud((h) => ({ ...h, punti: [...puntiRef.current] }));
       });
@@ -160,6 +188,7 @@ export default function MisuraAR({
 
   function annullaUltimo() {
     puntiRef.current = puntiRef.current.slice(0, -1);
+    if (!puntiRef.current.length) primaAltezzaRef.current = null;
     setHud((h) => ({ ...h, punti: [...puntiRef.current] }));
   }
 
@@ -191,6 +220,13 @@ export default function MisuraAR({
   }
   return (
     <>
+      <label className="small" style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "0 0 8px" }}>
+        <input type="checkbox" checked={aggancio} onChange={(e) => setAggancio(e.target.checked)} disabled={attivo} />
+        <span>
+          Aggancio automatico alle superfici rilevate (consigliato spento: il punto è calcolato solo da dove tocchi tu, senza
+          badare a cosa l&apos;app riconosce come angolo o bordo; pilastri e rientranze vanno toccati come angoli veri)
+        </span>
+      </label>
       <button type="button" onClick={avvia} disabled={attivo}>
         Avvia misura con la fotocamera
       </button>
@@ -209,7 +245,9 @@ export default function MisuraAR({
                 ? "Muovi lentamente il telefono per far riconoscere il pavimento…"
                 : n === 0
                   ? "Punta il puntino su un angolo e tocca lo schermo."
-                  : "Vai all'angolo successivo e tocca. Servono almeno 3 punti. Per chiudere, tocca sul primo punto."}
+                  : agganciaRef.current
+                    ? "Vai all'angolo successivo e tocca. Servono almeno 3 punti. Per chiudere, tocca sul primo punto."
+                    : "Vai all'angolo successivo e tocca. Servono almeno 3 punti. Per chiudere, premi Fine."}
             </div>
           </div>
           {mini && (
