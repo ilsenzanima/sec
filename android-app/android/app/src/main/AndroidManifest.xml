@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -51,6 +52,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Serve per installare gli aggiornamenti dell'app scaricati dal sito -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Il permesso DUMP arriva da una libreria (androidx.profileinstaller) e all'app non serve: lo togliamo
+         per ridurre i sospetti di Google Play Protect sull'installazione fuori dal Play Store -->
+    <uses-permission android:name="android.permission.DUMP" tools:node="remove" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
 </manifest>
