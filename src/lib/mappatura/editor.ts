@@ -8,6 +8,7 @@ import {
   aggiungiStanza,
   cambiaPuntiProg,
   creaStanza,
+  dividiLatoProg,
   normalizzaMuri,
   nuovoId,
   SPESSORE_MURO,
@@ -314,6 +315,52 @@ export function distanzaDaSegmento(pt: Punto, a: Punto, b: Punto): number {
 }
 
 export { puntiMondo, aMondo };
+
+// ---- Punti mancanti: nuovo giro AR su un solo muro ----
+
+// Un nuovo giro AR parte da un'origine diversa: i punti nuovi vanno riallineati su due angoli già noti.
+// Il primo punto del giro = angolo "lato" della stanza, l'ultimo = angolo "lato+1"; i punti in mezzo sono quelli
+// mancanti e vengono inseriti sul muro (rotazione, spostamento e piccola scala per far combaciare i due angoli).
+export function inserisciPuntiSuLato(p: Progetto, stanzaId: string, lato: number, ar: Punto[]): { prog: Progetto } | { errore: string } {
+  const s = p.stanze.find((r) => r.id === stanzaId);
+  if (!s || !s.punti[lato]) return { errore: "Muro non trovato." };
+  if (ar.length < 3) return { errore: "Servono almeno 3 punti: l'angolo di partenza, i punti mancanti e l'angolo di arrivo." };
+  const n = s.punti.length;
+  const A = s.punti[lato];
+  const B = s.punti[(lato + 1) % n];
+  const a0 = ar[0];
+  const a1 = ar[ar.length - 1];
+  const dNoto = distanza(A, B);
+  const dAr = distanza(a0, a1);
+  if (!(dAr > 0.05) || !(dNoto > 0.05)) return { errore: "Il primo e l'ultimo punto sono troppo vicini: parti da un angolo e finisci sull'angolo dopo." };
+  if (Math.abs(dAr - dNoto) > Math.max(0.15, dNoto * 0.15)) {
+    return { errore: `Il primo e l'ultimo punto distano ${dAr.toFixed(2)} m ma il muro è lungo ${dNoto.toFixed(2)} m: devono essere i due angoli del muro.` };
+  }
+  // trasformazione: a0 → A, direzione a0→a1 → direzione A→B, scala dNoto/dAr
+  const ang = Math.atan2(B.y - A.y, B.x - A.x) - Math.atan2(a1.y - a0.y, a1.x - a0.x);
+  const sc = dNoto / dAr;
+  const c = Math.cos(ang) * sc;
+  const si = Math.sin(ang) * sc;
+  const nuovi = ar.slice(1, -1).map((q) => ({ x: A.x + (q.x - a0.x) * c - (q.y - a0.y) * si, y: A.y + (q.x - a0.x) * si + (q.y - a0.y) * c }));
+
+  let prog = p;
+  nuovi.forEach((q, k) => {
+    const st = prog.stanze.find((r) => r.id === stanzaId)!;
+    const i = lato + k; // il lato che si divide: da punto i a punto i+1
+    const nn = st.punti.length;
+    const lung = distanza(st.punti[i], st.punti[(i + 1) % nn]);
+    prog = dividiLatoProg(prog, stanzaId, i, Math.min(Math.max(lung / 2, 0.001), Math.max(lung - 0.001, 0.001)));
+    prog = {
+      ...prog,
+      stanze: prog.stanze.map((r) => {
+        if (r.id !== stanzaId) return r;
+        const punti = r.punti.map((x, j) => (j === i + 1 ? { x: q.x, y: q.y } : x));
+        return { ...r, punti, originali: punti.map((x) => ({ ...x })) };
+      }),
+    };
+  });
+  return { prog: normalizzaMuri(prog) };
+}
 
 // ---- Linee singole (muretti) ----
 
