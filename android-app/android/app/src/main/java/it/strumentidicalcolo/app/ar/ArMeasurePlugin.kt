@@ -59,6 +59,10 @@ class ArMeasurePlugin : Plugin() {
             val low = JSArray()
             (data.getIntArrayExtra(ArMeasureActivity.EXTRA_LOW) ?: IntArray(0)).forEach { low.put(it) }
             ret.put("closed", data.getBooleanExtra(ArMeasureActivity.EXTRA_CLOSED, false))
+            ret.put("lShape", data.getBooleanExtra(ArMeasureActivity.EXTRA_L, false))
+            val refs = JSArray()
+            (data.getIntArrayExtra(ArMeasureActivity.EXTRA_REFS) ?: IntArray(0)).forEach { refs.put(it) }
+            ret.put("refs", refs) // indici dei punti segnati come riferimento sul muro
             ret.put("lowConfidence", low) // indici dei punti presi con tracciamento ridotto
             ret.put("cancelled", false)
             ret.put("distanceMm", Math.round(mm))

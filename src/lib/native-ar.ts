@@ -12,6 +12,8 @@ type NativeArPlugin = {
     cancelled: boolean;
     distanceMm?: number; // distanza tra i due punti, in millimetri
     points?: { x: number; y: number; z: number }[]; // metri; y = altezza, x e z = pianta
+    lShape?: boolean; // true = chiusura a L richiesta: 3 angoli presi, il quarto si ricava
+    refs?: number[]; // indici dei punti segnati come riferimento sul muro (rombo dorato)
     closed?: boolean; // true = l'ultimo punto è stato fissato sul primo (chiusura del giro)
     lowConfidence?: number[]; // indici dei punti fissati con tracciamento ridotto
     source?: string;
@@ -103,6 +105,35 @@ export function appiattisciSulPiano(pts: P3[]): { x: number; y: number }[] {
   });
 }
 
+export type Pt = { x: number; y: number };
+
+/**
+ * Chiusura a L: da 3 angoli presi (2 lati consecutivi) di una stanza rettangolare si ricava il quarto.
+ * Si assumono angoli retti: il secondo lato viene reso perpendicolare al primo (se ne tiene la componente
+ * perpendicolare) e il quarto angolo chiude il rettangolo. I punti di riferimento restano dove sono.
+ * `riferimenti` = indici dei punti che non sono angoli. Restituisce null se non ci sono esattamente 3 angoli
+ * o se i tre punti sono allineati. Logica pura, metri.
+ */
+export function chiudiAL(pts: Pt[], riferimenti: number[]): Pt[] | null {
+  const ang = pts.map((_, i) => i).filter((i) => !riferimenti.includes(i));
+  if (ang.length !== 3) return null;
+  const [a, b, c] = ang.map((i) => pts[i]);
+  const ux = b.x - a.x, uy = b.y - a.y;
+  const lu = Math.hypot(ux, uy);
+  if (lu < 1e-6) return null;
+  // perpendicolare unitaria al primo lato, dal lato dove sta il terzo punto
+  let vx = -uy / lu, vy = ux / lu;
+  const proiez = (c.x - b.x) * vx + (c.y - b.y) * vy;
+  if (proiez < 0) { vx = -vx; vy = -vy; }
+  const lv = Math.abs(proiez);
+  if (lv < 0.05) return null;
+  const c2 = { x: b.x + vx * lv, y: b.y + vy * lv };
+  const d = { x: a.x + vx * lv, y: a.y + vy * lv };
+  const out = pts.map((p, i) => (i === ang[2] ? c2 : p));
+  out.push(d);
+  return out;
+}
+
 export type Chiusura = { errore: number; perimetro: number };
 
 /**
@@ -133,7 +164,7 @@ export async function measurePoints(
   minPoints = 3,
   maxPoints = 50,
   autoSnap = false, // false = il punto dipende solo dal tocco dell'utente (nessun aggancio a superfici rilevate)
-): Promise<{ punti: { x: number; y: number }[]; dubbi: number[]; chiusura?: Chiusura } | null> {
+): Promise<{ punti: { x: number; y: number }[]; dubbi: number[]; chiusura?: Chiusura; riferimenti?: number[]; anteprimaL?: { prima: Pt[]; dopo: Pt[] } } | null> {
   const p = plugin();
   if (!p) return null;
   const r = await p.measure({ minPoints, maxPoints, autoSnap });
@@ -142,9 +173,14 @@ export async function measurePoints(
   // (x e z, vista dall'alto) e l'altezza è ignorata, così un punto più in alto non allunga o accorcia i lati.
   const alto = r.points.map((q) => ({ x: q.x, y: q.z }));
   const dubbi = r.lowConfidence ?? [];
+  const riferimenti = r.refs ?? [];
+  if (r.lShape) {
+    const dopo = chiudiAL(alto, riferimenti);
+    if (dopo) return { punti: dopo, dubbi, riferimenti, anteprimaL: { prima: alto, dopo } };
+  }
   if (r.closed && alto.length >= 4) {
     const c = compensaChiusura(alto);
-    return { punti: c.punti, dubbi: dubbi.filter((i) => i < c.punti.length), chiusura: c.chiusura };
+    return { punti: c.punti, dubbi: dubbi.filter((i) => i < c.punti.length), chiusura: c.chiusura, riferimenti: riferimenti.filter((i) => i < c.punti.length) };
   }
-  return { punti: alto, dubbi };
+  return { punti: alto, dubbi, riferimenti };
 }

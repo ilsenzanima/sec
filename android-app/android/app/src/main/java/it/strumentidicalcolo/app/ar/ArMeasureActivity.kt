@@ -10,6 +10,7 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -44,6 +45,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_AUTO_SNAP = "auto_snap"
         // true = l'ultimo punto è stato fissato sul primo (chiusura del giro): serve a stimare l'errore di chiusura
         const val EXTRA_CLOSED = "closed"
+        // indici dei punti segnati come riferimento sul muro; true = chiusura a L richiesta (3 angoli presi)
+        const val EXTRA_REFS = "refs"
+        const val EXTRA_L = "l_shape"
         // Calibrazione: area minima (m²) del pavimento rilevato e frame di stabilità richiesti (~1 s)
         private const val CAL_AREA = 3f
         private const val CAL_FRAMES = 30
@@ -74,6 +78,14 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private var lostCount = 0
     private lateinit var trackText: TextView
     private lateinit var closeBtn: Button
+    private lateinit var refBtn: Button
+    private lateinit var lBtn: Button
+    private lateinit var closeNoBtn: Button
+    @Volatile private var refRequested = false
+    @Volatile private var lRequested = false
+    private var lShape = false
+    // per ogni punto fissato: true se è un punto di riferimento sul muro (rombo dorato), non un angolo
+    private val isRef = ArrayList<Boolean>(8)
     @Volatile private var torchWanted = false
     @Volatile private var torchApply = false
     private lateinit var torchBtn: Button
@@ -158,26 +170,42 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         bottom.addView(distanceText)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
-            text = label; setOnClickListener { onClick() }
-            row.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // Pulsanti in basso come nell'altra app: indietro | grande tondo per fissare l'angolo | rombo dorato (riferimento)
+        fun round(label: String, sizeDp: Int, bg: Int, textSp: Float, onClick: () -> Unit) = Button(this).apply {
+            text = label; textSize = textSp; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = false; setPadding(0, 0, 0, 0); minWidth = 0; minHeight = 0; minimumWidth = 0; minimumHeight = 0
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(bg); setStroke((2 * d).toInt(), Color.WHITE) }
+            layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt()).apply { setMargins((14 * d).toInt(), 0, (14 * d).toInt(), 0) }
+            setOnClickListener { onClick() }
         }
-        undoBtn = btn("Annulla") { undoRequested = true }
-        fixBtn = btn("Fissa punto (o volume −)") { fixRequested = true }
-        torchBtn = btn("Torcia") { torchWanted = !torchWanted; torchApply = true }
-        confirmBtn = btn("Fine") { confirm() }
-        confirmBtn.isEnabled = false
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        undoBtn = round("↶", 52, Color.argb(200, 60, 60, 60), 24f) { undoRequested = true }
+        fixBtn = round("+", 76, Color.parseColor("#00A152"), 40f) { fixRequested = true }
+        refBtn = round("◆", 52, Color.parseColor("#B8860B"), 24f) { refRequested = true }
+        row.addView(undoBtn); row.addView(fixBtn); row.addView(refBtn)
+        if (maxPoints <= 2) refBtn.visibility = View.GONE
         bottom.addView(row)
-
-        closeBtn = Button(this).apply {
-            text = "Chiudi sul 1° punto (controllo errore)"; isEnabled = false
-            setOnClickListener { closeRequested = true }
-        }
-        bottom.addView(closeBtn)
-        val close = Button(this).apply { text = "Chiudi senza misurare"; setOnClickListener { setResult(RESULT_CANCELED); finish() } }
-        bottom.addView(close)
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        // Icone in alto a destra, sotto la barra verde: chiudi senza misurare, torcia, fine, chiudi sul 1° punto, chiudi a L
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        fun tool(label: String, onClick: () -> Unit) = round(label, 44, Color.argb(190, 30, 30, 30), 18f, onClick).also {
+            (it.layoutParams as LinearLayout.LayoutParams).setMargins(0, (6 * d).toInt(), (10 * d).toInt(), 0)
+            tools.addView(it)
+        }
+        closeNoBtn = tool("✕") { setResult(RESULT_CANCELED); finish() }
+        torchBtn = tool("🔦") { torchWanted = !torchWanted; torchApply = true }
+        confirmBtn = tool("✓") { confirm() }
+        confirmBtn.isEnabled = false
+        closeBtn = tool("↺1") { closeRequested = true }
+        lBtn = tool("L") { lRequested = true }
+        closeBtn.isEnabled = false; lBtn.isEnabled = false
+        if (maxPoints <= 2) { closeBtn.visibility = View.GONE; lBtn.visibility = View.GONE }
+        root.addView(tools, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        // le icone stanno subito sotto la barra verde, qualunque sia la sua altezza
+        status.addOnLayoutChangeListener { _, _, _, _, bt, _, _, _, _ ->
+            (tools.layoutParams as FrameLayout.LayoutParams).topMargin = bt + (4 * d).toInt(); tools.requestLayout()
+        }
         // Il testo in alto e i pulsanti in basso non devono finire sotto la barra di stato / di navigazione
         val sp = status.paddingTop; val bp = bottom.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
@@ -216,6 +244,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             .putExtra(EXTRA_POINTS, pts.toFloatArray())
             .putExtra(EXTRA_LOW, low.toIntArray())
             .putExtra(EXTRA_CLOSED, closedLoop)
+            .putExtra(EXTRA_L, lShape)
+            .putExtra(EXTRA_REFS, anchors.indices.filter { isRef.getOrElse(it) { false } }.toIntArray())
         setResult(RESULT_OK, data)
         finish()
     }
@@ -477,11 +507,11 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             val c = s.config
             c.flashMode = if (want) Config.FlashMode.TORCH else Config.FlashMode.OFF
             s.configure(c)
-            runOnUiThread { torchBtn.text = if (want) "Torcia: ON" else "Torcia" }
+            runOnUiThread { torchBtn.alpha = if (want) 1f else 0.7f; torchBtn.background.setTint(if (want) Color.parseColor("#F9A825") else Color.argb(190, 30, 30, 30)) }
         } catch (e: Throwable) {
             torchWanted = false
             runOnUiThread {
-                torchBtn.text = "Torcia"
+                torchBtn.alpha = 0.7f
                 android.widget.Toast.makeText(this, "Torcia non disponibile su questo telefono.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
@@ -493,6 +523,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             if (anchors.isNotEmpty()) {
                 anchors.removeAt(anchors.size - 1).detach()
                 if (fixDegraded.isNotEmpty()) fixDegraded.removeAt(fixDegraded.size - 1)
+                if (isRef.isNotEmpty()) isRef.removeAt(isRef.size - 1)
             }
         }
         if (closeRequested) {
@@ -500,9 +531,24 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             val pose = steadyPose()
             if (pose != null && anchors.size >= 3 && anchors.size < maxPoints) {
                 anchors.add(s.createAnchor(pose))
+                isRef.add(false)
                 fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
                 closedLoop = true
                 runOnUiThread { confirm() }
+            }
+        }
+        if (lRequested) {
+            lRequested = false
+            // Chiusura a L: servono esattamente 3 angoli (i riferimenti non contano). Il quarto lo ricava il sito.
+            if (anchors.size >= 3 && isRef.count { !it } == 3) { lShape = true; runOnUiThread { confirm() } }
+        }
+        if (refRequested) {
+            refRequested = false
+            val pose = steadyPose()
+            if (pose != null && anchors.size < maxPoints && anchors.isNotEmpty()) {
+                anchors.add(s.createAnchor(pose))
+                fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
+                isRef.add(true)
             }
         }
         if (fixRequested) {
@@ -510,6 +556,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             val pose = steadyPose()
             if (pose != null && anchors.size < maxPoints) {
                 anchors.add(s.createAnchor(pose))
+                isRef.add(false)
                 fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
             }
         }
@@ -590,6 +637,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                     else -> Color.parseColor("#FF5252")
                 })
                 closeBtn.isEnabled = key == "ok" && count >= 3 && count < maxPoints && maxPoints > 2
+                lBtn.isEnabled = maxPoints > 2 && count >= 3 && isRef.count { !it } == 3
+                refBtn.isEnabled = key == "ok" && count in 1 until maxPoints
+                for (b in listOf(closeBtn, lBtn, confirmBtn, undoBtn, fixBtn, refBtn)) b.alpha = if (b.isEnabled) 1f else 0.4f
                 fixBtn.isEnabled = key == "ok" && count < maxPoints
                 confirmBtn.isEnabled = count >= minPoints
                 undoBtn.isEnabled = count > 0
