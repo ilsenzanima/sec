@@ -116,5 +116,7 @@ export async function measurePoints(
   if (!p) return null;
   const r = await p.measure({ minPoints, maxPoints, autoSnap });
   if (r.cancelled || !r.points || r.points.length < minPoints) return null;
-  return { punti: appiattisciSulPiano(r.points), dubbi: r.lowConfidence ?? [] };
+  // Nella creazione di stanze conta solo l'orizzontale: ogni punto è proiettato sul piano del pavimento
+  // (x e z, vista dall'alto) e l'altezza è ignorata, così un punto più in alto non allunga o accorcia i lati.
+  return { punti: r.points.map((q) => ({ x: q.x, y: q.z })), dubbi: r.lowConfidence ?? [] };
 }
