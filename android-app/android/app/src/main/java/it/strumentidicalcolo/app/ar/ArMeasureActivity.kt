@@ -38,6 +38,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_LOW = "low_confidence"
         const val EXTRA_MIN_POINTS = "min_points"
         const val EXTRA_MAX_POINTS = "max_points"
+        // true = aggancio automatico alle superfici rilevate (vecchio comportamento). Predefinito: spento.
+        const val EXTRA_AUTO_SNAP = "auto_snap"
     }
 
     private lateinit var glView: GLSurfaceView
@@ -72,6 +74,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private val recentHits = ArrayDeque<FloatArray>()
     private var minPoints = 2
     private var maxPoints = 2
+    private var autoSnap = false
     private var lastStatusKey = ""
     private var lastDistanceMm = -1.0
 
@@ -84,6 +87,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         super.onCreate(savedInstanceState)
         maxPoints = intent.getIntExtra(EXTRA_MAX_POINTS, 2).coerceAtLeast(2)
         minPoints = intent.getIntExtra(EXTRA_MIN_POINTS, 2).coerceIn(2, maxPoints)
+        autoSnap = intent.getBooleanExtra(EXTRA_AUTO_SNAP, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildUi())
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -283,16 +287,18 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private fun findTarget(frame: Frame, camera: Camera) {
         val camPose = camera.displayOrientedPose
         val o = camPose.translation
-        // Per le stanze (più di 2 punti): dopo il primo punto, gli altri vengono presi sullo STESSO piano
-        // orizzontale (pavimento/gradino). Il raggio dello schermo viene intersecato con quel piano:
-        // niente più errori di altezza che deformano la figura.
-        if (maxPoints > 2 && anchors.isNotEmpty()) {
-            val lockY = anchors[0].pose.ty()
+        // Rilievo di una stanza (più di 2 punti), senza aggancio automatico: il punto dipende SOLO da dove
+        // punta l'utente. Il raggio dello schermo viene intersecato con un piano orizzontale: dopo il primo
+        // punto è il suo piano, prima è il pavimento rilevato (serve solo per l'altezza). L'app non cerca
+        // angoli, bordi o superfici: ostacoli (cavi, scaffali, pilastri) non possono "rubare" il punto.
+        if (maxPoints > 2 && (anchors.isNotEmpty() || !autoSnap)) {
+            val planeY = if (anchors.isNotEmpty()) anchors[0].pose.ty() else floorY()
+            if (planeY == null) return
             val d = camPose.rotateVector(floatArrayOf(0f, 0f, -1f)) // direzione in cui guarda la camera
             if (kotlin.math.abs(d[1]) > 0.05f) {
-                val t = (lockY - o[1]) / d[1]
+                val t = (planeY - o[1]) / d[1]
                 if (t in 0.2f..8f) {
-                    lastHit = Pose.makeTranslation(o[0] + d[0] * t, lockY, o[2] + d[2] * t)
+                    lastHit = Pose.makeTranslation(o[0] + d[0] * t, planeY, o[2] + d[2] * t)
                     lastHitKind = "lock"
                     lastHitDistance = t
                 }
@@ -314,6 +320,20 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             lastHit = best.hitPose
             lastHitDistance = best.distance
         }
+    }
+
+    /** Altezza del pavimento: il piano orizzontale (rivolto in su) più basso, abbastanza grande (almeno 1 m²). */
+    private fun floorY(): Float? {
+        val s = session ?: return null
+        var best: Float? = null
+        for (pl in s.getAllTrackables(Plane::class.java)) {
+            if (pl.trackingState != TrackingState.TRACKING || pl.subsumedBy != null) continue
+            if (pl.type != Plane.Type.HORIZONTAL_UPWARD_FACING) continue
+            if (pl.extentX * pl.extentZ < 1f) continue
+            val y = pl.centerPose.ty()
+            if (best == null || y < best) best = y
+        }
+        return best
     }
 
     private fun noDepth() = if (depthOn) "" else " - questo telefono non ha la profondità ARCore"
@@ -367,11 +387,12 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             tracking && lastHit != null && lastHitDistance < 0.25f -> "near" to "Troppo vicino: allontana un po' il telefono."
             tracking && lastHit != null -> "ok" to when (lastHitKind) {
                 "plane" -> "Precisione BUONA (piano rilevato). Allinea il puntino e premi «Fissa punto»."
-                "lock" -> "Precisione BUONA (stesso piano del primo punto). Allinea il puntino e premi «Fissa punto»."
+                "lock" -> (if (anchors.isEmpty()) "Punto calcolato dove punti tu, sul pavimento. Allinea il puntino alla base dell'angolo e premi «Fissa punto»." else "Punto calcolato dove punti tu, sullo stesso piano del primo. Allinea il puntino e premi «Fissa punto».")
                 "depth" -> "Piano non rilevato: uso la profondità, precisione RIDOTTA. Meglio muovere il telefono finché compare un piano."
                 else -> "Precisione BASSA (punto isolato)" + noDepth() + ": muovi il telefono per far rilevare il piano."
             }
             tracking && maxPoints > 2 && anchors.isNotEmpty() -> "nohit" to "Inquadra il pavimento (o il piano del primo punto), guardando un po' verso il basso."
+            tracking && maxPoints > 2 && !autoSnap -> "nohit" to "Muovi piano il telefono finché l'app riconosce il pavimento (serve solo per l'altezza: i punti li scegli tu), guardando verso il basso."
             tracking -> "nohit" to "Tracciamento attivo, ma non vedo la superficie sotto il puntino. Muovi piano il telefono."
             else -> when (camera.trackingFailureReason) {
                 TrackingFailureReason.INSUFFICIENT_LIGHT -> "light" to "Poca luce: accendi la luce o spostati dove c'è più luminosità."

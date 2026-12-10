@@ -36,6 +36,8 @@ class ArMeasurePlugin : Plugin() {
             // minPoints/maxPoints: 2 e 2 = una distanza; 3 e 50 = angoli di una stanza
             .putExtra(ArMeasureActivity.EXTRA_MIN_POINTS, call.getInt("minPoints", 2) ?: 2)
             .putExtra(ArMeasureActivity.EXTRA_MAX_POINTS, call.getInt("maxPoints", 2) ?: 2)
+            // autoSnap: aggancio automatico alle superfici rilevate (spento se non indicato)
+            .putExtra(ArMeasureActivity.EXTRA_AUTO_SNAP, call.getBoolean("autoSnap", false) ?: false)
         startActivityForResult(call, intent, "onMeasureResult")
     }
 
