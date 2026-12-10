@@ -36,7 +36,7 @@ import {
   type StatoLato,
   type Stanza,
 } from "@/lib/mappatura/progetto";
-import { apertureDaVicini, posizionaAccanto } from "@/lib/mappatura/editor";
+import { apertureDaVicini, inserisciPuntiSuLato, posizionaAccanto } from "@/lib/mappatura/editor";
 import { esportaPdf } from "@/lib/mappatura/pdf";
 import { aMondo } from "@/lib/mappatura/aggancio";
 import { isNativeArAvailable } from "@/lib/native-ar";
@@ -345,9 +345,11 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const [statoSalv, setStatoSalv] = useState<StatoSalv>("salvato");
   const [nuova, setNuova] = useState(false); // mostra il passo "forma della nuova stanza"
   const [msg, setMsg] = useState<string | null>(null);
+  const [avvisoEd, setAvvisoEd] = useState<string | null>(null); // messaggio mostrato sopra l'editor
   const [confermaElimina, setConfermaElimina] = useState(false);
   // la prossima stanza rilevata va accanto a questo muro (un ref: il rilievo AR si ricorda la funzione del momento in cui parte)
   const attaccaRef = useRef<{ stanza: string; lato: number } | null>(null);
+  const completaRef = useRef<{ stanza: string; lato: number } | null>(null); // nuovo giro AR su un muro: punti mancanti
   const [editor, setEditor] = useState(true);
   // la realtà aumentata si può avviare subito (app Android o WebXR del browser)?
   const [arOk, setArOk] = useState(false);
@@ -552,6 +554,19 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   }
 
   function nuovaForma(nome: string, punti: Punto[], metodo: string, dubbi: number[], aperture: Apertura[] = []) {
+    // giro AR per i punti mancanti di un muro: i punti si riallineano sui due angoli noti e si inseriscono
+    const comp = completaRef.current;
+    if (comp) {
+      completaRef.current = null;
+      const r = inserisciPuntiSuLato(progRef.current, comp.stanza, comp.lato, punti);
+      if ("errore" in r) {
+        setAvvisoEd(r.errore);
+        return;
+      }
+      applica(() => r.prog);
+      setAvvisoEd("Punti aggiunti sul muro.");
+      return;
+    }
     const s = creaStanza(nome.trim() || `Stanza ${progRef.current.stanze.length + 1}`, punti, metodo, dubbi, aperture);
     const att = attaccaRef.current;
     applica((p) => {
@@ -723,11 +738,25 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           onUnita={scegliUnita}
           onRileva={(att) => {
             attaccaRef.current = att ?? null;
+            completaRef.current = null;
             // con l'AR disponibile la fotocamera parte subito (il tocco appena fatto è il permesso dell'utente); altrimenti pagina di rilievo
             const avvia = document.querySelector<HTMLButtonElement>(".ar-host > button");
             if (arOk && avvia) avvia.click();
             else { setEditor(false); setNuova(true); }
           }}
+          onCompletaLato={(stanza, lato) => {
+            const avvia = document.querySelector<HTMLButtonElement>(".ar-host > button");
+            if (!arOk || !avvia) {
+              setAvvisoEd("Per aggiungere i punti mancanti serve l'AR (app Android).");
+              return;
+            }
+            completaRef.current = { stanza, lato };
+            attaccaRef.current = null;
+            setAvvisoEd("Parti dall'angolo di inizio del muro, tocca i punti mancanti e finisci sull'angolo dopo. Poi tocca il primo punto per chiudere.");
+            avvia.click();
+          }}
+          avviso={avvisoEd}
+          onChiudiAvviso={() => setAvvisoEd(null)}
           renderPannello={pannelloEditor}
         />
       )}

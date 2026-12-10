@@ -124,6 +124,9 @@ function EditorPiantaBase({
   unita,
   onUnita,
   onRileva,
+  onCompletaLato,
+  avviso,
+  onChiudiAvviso,
   renderPannello,
   fantasma,
 }: {
@@ -140,6 +143,9 @@ function EditorPiantaBase({
   unita: Unita;
   onUnita: (u: Unita) => void;
   onRileva: (attaccaA?: { stanza: string; lato: number }) => void; // apre il rilievo AR/misure esistente (la stanza nasce accanto al muro, se indicato)
+  avviso?: string | null; // messaggio breve in alto (per esempio l'esito dei punti mancanti)
+  onChiudiAvviso?: () => void;
+  onCompletaLato: (stanza: string, lato: number) => void; // nuovo giro AR su un muro per aggiungere i punti mancanti
   renderPannello: (sezione: Sezione, focus?: "misure" | "aperture") => React.ReactNode; // misure della stanza, riepilogo, salvataggio: restano dentro l'editor
 }) {
   const radice = useRef<HTMLDivElement>(null);
@@ -949,6 +955,7 @@ function EditorPiantaBase({
           <Ib icona={bloccatoLato ? "🔓" : "🔒"} nome={bloccatoLato ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => ({ ...p, muri: p.muri.map((m) => (m.id === s.muri[i] ? { ...m, bloccato: !m.bloccato || undefined } : m)) }))} />
           <Ib icona="🚪" nome="Apertura" onClick={() => { aggiungiCostruzione("porta"); setModale("apertura"); }} />
           <Ib icona="◆" nome="Punto" onClick={() => { aggiungiCostruzione("riferimento"); setModale("apertura"); }} />
+ <Ib icona="📷" nome="Punti mancanti" onClick={() => onCompletaLato(s.id, i)} />
           <Ib icona="⬚" nome="Stanza accanto" onClick={() => apriForme({ stanza: s.id, lato: i })} />
           <Ib icona="⧉" nome="Clona muro" onClick={() => { const r = clonaMuroComeMuretto(progRef.current, s.id, i); if (r) { onApplica(() => r.prog); setSel({ t: "linea", s: r.id }); } }} />
           <Ib icona="➕" nome="Angolo" onClick={() => onApplica((p) => dividiLatoProg(p, s.id, i))} />
@@ -1747,6 +1754,12 @@ export default function EditorPianta(props: PropsEditor) {
   return (
     <>
       <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} fantasma={fantasma} />
+      {props.avviso && (
+        <div className="ed-avviso" role="status">
+          <span>{props.avviso}</span>
+          <button type="button" onClick={props.onChiudiAvviso} aria-label="Chiudi">✕</button>
+        </div>
+      )}
       <div className="ed-piani">
         <button type="button" className="ed-ic" disabled={idx >= piani.length - 1} onClick={() => cambia(piani[idx + 1].id)} aria-label="Piano sopra" title="Piano sopra">
           ▲

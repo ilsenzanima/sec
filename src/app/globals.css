@@ -356,3 +356,6 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-piani-riga > button { flex: 1; }
 .ed-ic-on { outline: 2px solid #8fb4ff; }
 .ed-ic:not(.ed-ic-on) { }
+.ed-avviso { position: fixed; left: .5rem; right: .5rem; top: calc(env(safe-area-inset-top) + 112px); z-index: 215; display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-radius: 14px; background: #1b2347; color: #e9ecfa; box-shadow: 0 6px 20px rgba(0,0,0,.55); font-size: .92rem; }
+.ed-avviso span { flex: 1; }
+.ed-avviso button { background: transparent; border: 0; color: inherit; font-size: 1.1rem; min-height: 36px; min-width: 36px; }
