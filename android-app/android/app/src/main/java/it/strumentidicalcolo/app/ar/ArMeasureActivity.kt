@@ -19,6 +19,8 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.*
 import javax.microedition.khronos.egl.EGLConfig
@@ -40,6 +42,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_MAX_POINTS = "max_points"
         // true = aggancio automatico alle superfici rilevate (vecchio comportamento). Predefinito: spento.
         const val EXTRA_AUTO_SNAP = "auto_snap"
+        // Calibrazione: area minima (m²) del pavimento rilevato e frame di stabilità richiesti (~1 s)
+        private const val CAL_AREA = 3f
+        private const val CAL_FRAMES = 30
     }
 
     private lateinit var glView: GLSurfaceView
@@ -75,6 +80,12 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private var minPoints = 2
     private var maxPoints = 2
     private var autoSnap = false
+    // Calibrazione del pavimento (rilievo stanza senza aggancio): prima del primo punto serve un pavimento
+    // rilevato, esteso e stabile. Una volta completata resta valida.
+    private var calibrated = false
+    private var stableFrames = 0
+    private var lastFloorY = Float.NaN
+    private var calibPct = 0
     private var lastStatusKey = ""
     private var lastDistanceMm = -1.0
 
@@ -144,6 +155,15 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         val close = Button(this).apply { text = "Chiudi senza misurare"; setOnClickListener { setResult(RESULT_CANCELED); finish() } }
         bottom.addView(close)
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        // Il testo in alto e i pulsanti in basso non devono finire sotto la barra di stato / di navigazione
+        val sp = status.paddingTop; val bp = bottom.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            status.setPadding(status.paddingLeft, sp + bars.top, status.paddingRight, status.paddingBottom)
+            bottom.setPadding(bottom.paddingLeft, bottom.paddingTop, bottom.paddingRight, bp + bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
         return root
     }
 
@@ -268,7 +288,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             lastHit = null
             lastHitKind = ""
             lastHitPlane = null
-            if (tracking) findTarget(frame, camera)
+            if (tracking) { updateCalibration(); findTarget(frame, camera) }
             val h = lastHit
             if (h != null) {
                 recentHits.addLast(floatArrayOf(h.tx(), h.ty(), h.tz()))
@@ -322,18 +342,60 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
     }
 
-    /** Altezza del pavimento: il piano orizzontale (rivolto in su) più basso, abbastanza grande (almeno 1 m²). */
-    private fun floorY(): Float? {
+    /** Il pavimento: il piano orizzontale (rivolto in su) più basso, abbastanza grande (almeno 1 m²). */
+    private fun floorPlane(): Plane? {
         val s = session ?: return null
-        var best: Float? = null
+        var best: Plane? = null
         for (pl in s.getAllTrackables(Plane::class.java)) {
             if (pl.trackingState != TrackingState.TRACKING || pl.subsumedBy != null) continue
             if (pl.type != Plane.Type.HORIZONTAL_UPWARD_FACING) continue
             if (pl.extentX * pl.extentZ < 1f) continue
-            val y = pl.centerPose.ty()
-            if (best == null || y < best) best = y
+            if (best == null || pl.centerPose.ty() < best.centerPose.ty()) best = pl
         }
         return best
+    }
+
+    private fun floorY(): Float? = floorPlane()?.centerPose?.ty()
+
+    /** Rilievo stanza senza aggancio: serve la calibrazione del pavimento prima del primo punto. */
+    private fun needsCalibration() = maxPoints > 2 && !autoSnap && anchors.isEmpty() && !calibrated
+
+    /** Aggiorna la calibrazione: pavimento esteso e fermo (stessa quota entro 2 cm) per circa 1 secondo. */
+    private fun updateCalibration() {
+        if (!needsCalibration()) return
+        val fp = floorPlane()
+        if (fp == null) { stableFrames = 0; lastFloorY = Float.NaN; calibPct = 0; return }
+        val y = fp.centerPose.ty()
+        val big = fp.extentX * fp.extentZ >= CAL_AREA
+        stableFrames = if (big && !lastFloorY.isNaN() && kotlin.math.abs(y - lastFloorY) < 0.02f) stableFrames + 1 else 0
+        lastFloorY = y
+        val area = (fp.extentX * fp.extentZ / CAL_AREA).coerceAtMost(1f)
+        calibPct = (100 * minOf(area, 0.5f + 0.5f * stableFrames / CAL_FRAMES)).toInt()
+        if (stableFrames >= CAL_FRAMES) { calibrated = true; calibPct = 100 }
+    }
+
+    /** Puntini bianchi sul pavimento rilevato (come nell'altra app): mostrano quanto pavimento l'app ha capito. */
+    private fun floorDots(camera: Camera): FloatArray {
+        if (maxPoints <= 2 || autoSnap) return FloatArray(0)
+        val fp = floorPlane() ?: return FloatArray(0)
+        val out = ArrayList<Float>()
+        val cp = fp.centerPose
+        val ex = fp.extentX / 2f; val ez = fp.extentZ / 2f
+        val step = 0.2f
+        var x = -ex
+        while (x <= ex && out.size < 600) {
+            var z = -ez
+            while (z <= ez && out.size < 600) {
+                val w = cp.transformPoint(floatArrayOf(x, 0f, z))
+                if (fp.isPoseInPolygon(Pose.makeTranslation(w[0], w[1], w[2]))) {
+                    val sp = projectXyz(camera, w[0], w[1], w[2])
+                    if (sp != null) { out.add(sp[0]); out.add(sp[1]) }
+                }
+                z += step
+            }
+            x += step
+        }
+        return out.toFloatArray()
     }
 
     private fun noDepth() = if (depthOn) "" else " - questo telefono non ha la profondità ARCore"
@@ -383,6 +445,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         // Messaggio di stato del tracciamento, in italiano semplice
         val (key, text) = when {
             camera.trackingState == TrackingState.STOPPED -> "stop" to "Tracciamento fermo. Chiudi e riapri la misura."
+            tracking && needsCalibration() -> "calib" to "Calibrazione $calibPct%: guarda il pavimento e muovi lentamente il telefono a destra e a sinistra finché i puntini bianchi coprono una zona ampia."
             tracking && lastHit != null && lastHitDistance > 4.5f -> "far" to "Troppo lontano: avvicinati (meno di 4 metri) per misurare meglio."
             tracking && lastHit != null && lastHitDistance < 0.25f -> "near" to "Troppo vicino: allontana un po' il telefono."
             tracking && lastHit != null -> "ok" to when (lastHitKind) {
@@ -414,13 +477,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
         val mm = distanceMm()
         val count = anchors.size
-        if ((key + lastHitKind) != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
-            lastStatusKey = key + lastHitKind; lastDistanceMm = mm; lastCount = count
+        if ((key + lastHitKind + calibPct) != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
+            lastStatusKey = key + lastHitKind + calibPct; lastDistanceMm = mm; lastCount = count
             runOnUiThread {
                 status.text = text
                 status.setBackgroundColor(when (key) {
                     "ok" -> if (lastHitKind == "plane" || lastHitKind == "lock") Color.argb(190, 0, 110, 50) else Color.argb(190, 150, 90, 0)
-                    "nohit", "init", "far", "near" -> Color.argb(190, 150, 90, 0)
+                    "nohit", "init", "far", "near", "calib" -> Color.argb(190, 150, 90, 0)
                     else -> Color.argb(190, 160, 0, 0)
                 })
                 distanceText.text = when {
@@ -440,7 +503,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     /** Disegna sopra la camera i piani rilevati (quello sotto il puntino in verde) e la nuvola di punti. */
     private fun updateVisuals(s: Session, frame: Frame, camera: Camera, tracking: Boolean) {
         if (!tracking) {
-            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1; overlay.grid = FloatArray(0)
+            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1; overlay.grid = FloatArray(0); overlay.floorDots = FloatArray(0)
             return
         }
         val planes = ArrayList<FloatArray>()
@@ -480,9 +543,12 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                 i += step
             }
         } } catch (e: Exception) { /* nuvola non ancora disponibile: si salta questo frame */ }
-        overlay.planes = planes
-        overlay.hotPlane = hot
+        // Rilievo stanza senza aggancio: niente riquadri azzurri dei piani (muri, pilastri), solo griglia e puntini del pavimento
+        val soloPavimento = maxPoints > 2 && !autoSnap
+        overlay.planes = if (soloPavimento) emptyList() else planes
+        overlay.hotPlane = if (soloPavimento) -1 else hot
         overlay.grid = floorGrid(camera)
+        overlay.floorDots = if (anchors.isEmpty()) floorDots(camera) else FloatArray(0)
         overlay.cloud = dots.toFloatArray()
     }
 
