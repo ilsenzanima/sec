@@ -327,7 +327,7 @@ function Anteprima({ forma }: { forma: Forma }) {
 }
 
 // Scelta della forma della stanza da aggiungere: la prima voce è il rilievo con la fotocamera (AR)
-export function ModaleForme({ accanto, daPunto, onForma, onRilievo, onLinea, onChiudi }: { accanto: boolean; daPunto?: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onLinea?: () => void; onChiudi: () => void }) {
+export function ModaleForme({ accanto, daPunto, onForma, onRilievo, onLinea, onTraccia, onChiudi }: { accanto: boolean; daPunto?: boolean; onForma: (f: Forma) => void; onRilievo: () => void; onLinea?: () => void; onTraccia?: () => void; onChiudi: () => void }) {
   return (
     <Scheda
       titolo={accanto ? "Stanza accanto al muro" : daPunto ? "Stanza dal punto" : "Aggiungi una stanza"}
@@ -344,6 +344,12 @@ export function ModaleForme({ accanto, daPunto, onForma, onRilievo, onLinea, onC
           <span className="ed-emoji">📷</span>
           <span>Rilievo AR</span>
         </button>
+        {onTraccia && (
+          <button type="button" className="ed-cella ed-ar" onClick={onTraccia}>
+            <span className="ed-emoji">✏️</span>
+            <span>Traccia con le quote</span>
+          </button>
+        )}
         {onLinea && (
           <button type="button" className="ed-cella" onClick={onLinea}>
             <span className="ed-emoji">▬</span>

@@ -942,6 +942,7 @@ function EditorPiantaBase({
             Angolo {selValida.i + 1}
             <small>trascinalo</small>
           </span>
+          <Ib icona="✏️" nome="Traccia" onClick={() => { const pt = puntiMondo(s)[selValida.i]; if (pt) { setTracciaDa({ punto: pt, nome: `l'angolo ${selValida.i + 1}` }); setModale("traccia"); } }} />
           <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3} onClick={elimina} />
         </>
       );
@@ -977,12 +978,12 @@ function EditorPiantaBase({
           {NOME_APERTURA[ap.tipo]} {sigla}
           <small>{ap.tipo === "riferimento" ? (ap.altezza ? `alto ${fmtMetri(ap.altezza)}` : "riferimento") : fmtMetri(ap.larghezza)}</small>
         </span>
+        {ap.tipo === "riferimento" && <Ib icona="✏️" nome="Traccia" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setTracciaDa({ punto: r.punto, nome: "questo punto di riferimento" }); setModale("traccia"); } }} />}
         <Ib icona="✎" nome="Modifica" onClick={() => setModale("apertura")} />
         {ap.tipo === "riferimento" && (
           <>
             <Ib icona="⬚" nome="Stanza" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setFormeDaPunto(r.punto); setFormeAttacca(null); setModale("forme"); } }} />
             <Ib icona="▬" nome="Muretto" onClick={() => muretto_daPunto(s, ap)} />
-            <Ib icona="✏️" nome="Traccia" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setTracciaDa({ punto: r.punto, nome: "questo punto di riferimento" }); setModale("traccia"); } }} />
           </>
         )}
         <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
@@ -1549,6 +1550,16 @@ function EditorPiantaBase({
           daPunto={!!formeDaPunto}
           onForma={aggiungiFormaQui}
           onLinea={formeAttacca || formeDaPunto ? undefined : aggiungiMuretto}
+          onTraccia={
+            formeAttacca
+              ? undefined
+              : () => {
+                  const vv = vistaRef.current;
+                  setTracciaDa(formeDaPunto ? { punto: formeDaPunto, nome: "questo punto" } : { punto: { x: vv.cx, y: vv.cy }, nome: "il centro dello schermo" });
+                  setFormeDaPunto(null);
+                  setModale("traccia");
+                }
+          }
           onRilievo={() => {
             const att = formeAttacca;
             setModale(null);
