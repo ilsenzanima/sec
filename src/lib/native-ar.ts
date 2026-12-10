@@ -12,6 +12,7 @@ type NativeArPlugin = {
     cancelled: boolean;
     distanceMm?: number; // distanza tra i due punti, in millimetri
     points?: { x: number; y: number; z: number }[]; // metri; y = altezza, x e z = pianta
+    closed?: boolean; // true = l'ultimo punto è stato fissato sul primo (chiusura del giro)
     lowConfidence?: number[]; // indici dei punti fissati con tracciamento ridotto
     source?: string;
     error?: string;
@@ -102,6 +103,27 @@ export function appiattisciSulPiano(pts: P3[]): { x: number; y: number }[] {
   });
 }
 
+export type Chiusura = { errore: number; perimetro: number };
+
+/**
+ * Compensazione dell'errore di chiusura. L'ultimo punto è stato fissato di nuovo sul primo: la loro distanza è
+ * l'errore accumulato (deriva dell'AR). Si toglie l'ultimo punto e l'errore si distribuisce sugli altri in
+ * proporzione al percorso fatto fino a ciascuno, invece di lasciarlo tutto nell'ultimo angolo.
+ * Il primo punto resta fermo. Logica pura, metri.
+ */
+export function compensaChiusura(pts: { x: number; y: number }[]): { punti: { x: number; y: number }[]; chiusura: Chiusura } {
+  const n = pts.length;
+  const ultimo = pts[n - 1];
+  const primo = pts[0];
+  const ex = ultimo.x - primo.x;
+  const ey = ultimo.y - primo.y;
+  const cum: number[] = [0];
+  for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const tot = cum[n - 1] || 1;
+  const punti = pts.slice(0, n - 1).map((p, i) => ({ x: p.x - ex * (cum[i] / tot), y: p.y - ey * (cum[i] / tot) }));
+  return { punti, chiusura: { errore: Math.hypot(ex, ey), perimetro: tot } };
+}
+
 /**
  * Misura i punti di una stanza (angoli) con la schermata AR nativa.
  * Restituisce i punti già appiattiti sul loro piano (metri) e gli indici dei punti poco affidabili,
@@ -111,12 +133,18 @@ export async function measurePoints(
   minPoints = 3,
   maxPoints = 50,
   autoSnap = false, // false = il punto dipende solo dal tocco dell'utente (nessun aggancio a superfici rilevate)
-): Promise<{ punti: { x: number; y: number }[]; dubbi: number[] } | null> {
+): Promise<{ punti: { x: number; y: number }[]; dubbi: number[]; chiusura?: Chiusura } | null> {
   const p = plugin();
   if (!p) return null;
   const r = await p.measure({ minPoints, maxPoints, autoSnap });
   if (r.cancelled || !r.points || r.points.length < minPoints) return null;
   // Nella creazione di stanze conta solo l'orizzontale: ogni punto è proiettato sul piano del pavimento
   // (x e z, vista dall'alto) e l'altezza è ignorata, così un punto più in alto non allunga o accorcia i lati.
-  return { punti: r.points.map((q) => ({ x: q.x, y: q.z })), dubbi: r.lowConfidence ?? [] };
+  const alto = r.points.map((q) => ({ x: q.x, y: q.z }));
+  const dubbi = r.lowConfidence ?? [];
+  if (r.closed && alto.length >= 4) {
+    const c = compensaChiusura(alto);
+    return { punti: c.punti, dubbi: dubbi.filter((i) => i < c.punti.length), chiusura: c.chiusura };
+  }
+  return { punti: alto, dubbi };
 }
