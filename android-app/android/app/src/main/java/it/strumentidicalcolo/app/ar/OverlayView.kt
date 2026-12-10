@@ -18,6 +18,8 @@ class OverlayView(context: Context) : View(context) {
     @Volatile var hotPlane: Int = -1
     // "Nuvola" di punti riconosciuti da ARCore (x,y a coppie)
     @Volatile var cloud: FloatArray = FloatArray(0)
+    // true = calibrazione in corso: si disegna un telefono che si muove su e giù
+    @Volatile var calibrating: Boolean = false
     // Puntini del pavimento rilevato (x,y a coppie), per la calibrazione
     @Volatile var floorDots: FloatArray = FloatArray(0)
     // Griglia del pavimento (segmenti già proiettati: x1,y1,x2,y2,...)
@@ -26,6 +28,8 @@ class OverlayView(context: Context) : View(context) {
     @Volatile var targetLevel: Int = 0
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * resources.displayMetrics.density; color = Color.argb(150, 0, 230, 118) }
+
+    private val phoneFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.argb(90, 0, 0, 0) }
 
     private val d = resources.displayMetrics.density
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -80,6 +84,17 @@ class OverlayView(context: Context) : View(context) {
                 canvas.drawCircle(p[0], p[1], 7 * d, pt)
                 canvas.drawCircle(p[0], p[1], 7 * d, ptRing)
             }
+        }
+        if (calibrating) {
+            // telefono stilizzato che oscilla su e giù (come nell'altra app): invita a muovere il telefono
+            val t = (System.currentTimeMillis() % 1600L) / 1600.0
+            val off = (Math.sin(t * 2 * Math.PI) * 38 * d).toFloat()
+            val px = width / 2f
+            val py = height * 0.32f + off
+            val w = 34 * d; val h = 62 * d
+            canvas.drawRoundRect(px - w / 2, py - h / 2, px + w / 2, py + h / 2, 7 * d, 7 * d, phoneFill)
+            canvas.drawRoundRect(px - w / 2, py - h / 2, px + w / 2, py + h / 2, 7 * d, 7 * d, ring)
+            canvas.drawCircle(px, py + h / 2 - 7 * d, 2.5f * d, cloudDot)
         }
         // Puntino centrale: verde = piano valido, arancione = precisione ridotta, rosso = niente superficie
         val cx = width / 2f
