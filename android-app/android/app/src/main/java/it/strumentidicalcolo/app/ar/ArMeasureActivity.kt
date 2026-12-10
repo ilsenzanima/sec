@@ -551,16 +551,6 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                 isRef.add(true)
             }
         }
-        if (closeRequested) {
-            closeRequested = false
-            val pose = steadyPose()
-            if (pose != null && anchors.size >= 3 && anchors.size < maxPoints) {
-                anchors.add(s.createAnchor(pose))
-                fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
-                closedLoop = true
-                runOnUiThread { confirm() }
-            }
-        }
         if (fixRequested) {
             fixRequested = false
             val pose = steadyPose()
