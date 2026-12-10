@@ -18,6 +18,8 @@ class OverlayView(context: Context) : View(context) {
     @Volatile var hotPlane: Int = -1
     // "Nuvola" di punti riconosciuti da ARCore (x,y a coppie)
     @Volatile var cloud: FloatArray = FloatArray(0)
+    // Puntini del pavimento rilevato (x,y a coppie), per la calibrazione
+    @Volatile var floorDots: FloatArray = FloatArray(0)
     // Griglia del pavimento (segmenti già proiettati: x1,y1,x2,y2,...)
     @Volatile var grid: FloatArray = FloatArray(0)
     // 0 = nessuna superficie (rosso), 1 = ripiego con precisione ridotta (arancione), 2 = piano valido (verde)
@@ -37,6 +39,9 @@ class OverlayView(context: Context) : View(context) {
     private val ptRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2 * d; color = Color.BLACK }
 
     override fun onDraw(canvas: Canvas) {
+        val fd = floorDots
+        var fi = 0
+        while (fi + 1 < fd.size) { canvas.drawCircle(fd[fi], fd[fi + 1], 2.5f * d, cloudDot); fi += 2 }
         // griglia del pavimento
         val g = grid
         var gi = 0
