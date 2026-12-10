@@ -440,7 +440,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     /** Disegna sopra la camera i piani rilevati (quello sotto il puntino in verde) e la nuvola di punti. */
     private fun updateVisuals(s: Session, frame: Frame, camera: Camera, tracking: Boolean) {
         if (!tracking) {
-            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1
+            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1; overlay.grid = FloatArray(0)
             return
         }
         val planes = ArrayList<FloatArray>()
@@ -482,7 +482,35 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         } } catch (e: Exception) { /* nuvola non ancora disponibile: si salta questo frame */ }
         overlay.planes = planes
         overlay.hotPlane = hot
+        overlay.grid = floorGrid(camera)
         overlay.cloud = dots.toFloatArray()
+    }
+
+    /**
+     * Griglia da 1 m sul piano del pavimento (solo rilievo stanza senza aggancio): mostra a che altezza
+     * l'app calcola i punti. Se la griglia "galleggia" o taglia il muro, il pavimento non è stato letto bene.
+     */
+    private fun floorGrid(camera: Camera): FloatArray {
+        if (maxPoints <= 2 || autoSnap) return FloatArray(0)
+        val y = (if (anchors.isNotEmpty()) anchors[0].pose.ty() else floorY()) ?: return FloatArray(0)
+        val cam = camera.displayOrientedPose.translation
+        val cx = Math.round(cam[0]); val cz = Math.round(cam[2])
+        val out = ArrayList<Float>()
+        val half = 4; val step = 0.5f
+        for (i in -half..half) {
+            // linea lungo z (x fisso) e linea lungo x (z fisso), spezzate in tratti da 0,5 m per tagliare bene ai bordi
+            var k = -half.toFloat()
+            while (k < half) {
+                val a = projectXyz(camera, (cx + i).toFloat(), y, cz + k)
+                val b = projectXyz(camera, (cx + i).toFloat(), y, cz + k + step)
+                if (a != null && b != null) { out.add(a[0]); out.add(a[1]); out.add(b[0]); out.add(b[1]) }
+                val c = projectXyz(camera, cx + k, y, (cz + i).toFloat())
+                val e = projectXyz(camera, cx + k + step, y, (cz + i).toFloat())
+                if (c != null && e != null) { out.add(c[0]); out.add(c[1]); out.add(e[0]); out.add(e[1]) }
+                k += step
+            }
+        }
+        return out.toFloatArray()
     }
 
     /** Trasforma un punto 3D in coordinate dello schermo (null se è dietro la camera). */
