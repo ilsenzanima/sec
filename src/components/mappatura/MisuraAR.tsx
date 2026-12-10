@@ -44,7 +44,7 @@ export default function MisuraAR({
   const agganciaRef = useRef(false);
   const [errore, setErrore] = useState<string | null>(null);
   // Dopo il rilievo nativo: passo facoltativo per segnare porte, finestre e fori tra i punti presi
-  const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[]; chiusura?: Chiusura } | null>(null);
+  const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[]; chiusura?: Chiusura; riferimenti?: number[]; anteprimaL?: { prima: Punto[]; dopo: Punto[] } } | null>(null);
   const [attivo, setAttivo] = useState(false);
   const [hud, setHud] = useState<{ punti: Punto[]; live: number | null; mirino: boolean }>({
     punti: [],
@@ -206,12 +206,24 @@ export default function MisuraAR({
   })();
 
   const n = hud.punti.length;
+  if (bozza?.anteprimaL) {
+    const { prima, dopo } = bozza.anteprimaL;
+    return (
+      <AnteprimaL
+        prima={prima}
+        dopo={dopo}
+        onConferma={() => setBozza({ ...bozza, anteprimaL: undefined })}
+        onAnnulla={() => setBozza(null)}
+      />
+    );
+  }
   if (bozza) {
     return (
       <SegnaAperture
         punti={bozza.punti}
         dubbi={bozza.dubbi}
         chiusura={bozza.chiusura}
+        riferimentiIniziali={bozza.riferimenti}
         onFine={(p, d, ap) => {
           setBozza(null);
           onFine(p, d, ap);
@@ -277,16 +289,18 @@ function SegnaAperture({
   punti,
   dubbi,
   chiusura,
+  riferimentiIniziali,
   onFine,
 }: {
   punti: Punto[];
   dubbi: number[];
   chiusura?: Chiusura;
+  riferimentiIniziali?: number[];
   onFine: (punti: Punto[], dubbi: number[], aperture?: Apertura[]) => void;
 }) {
   const [marc, setMarc] = useState<Marcatura[]>([]);
   const [scelto, setScelto] = useState<number | null>(null);
-  const [rif, setRif] = useState<number[]>([]); // punti segnati come riferimento
+  const [rif, setRif] = useState<number[]>(riferimentiIniziali ?? []); // punti segnati come riferimento (anche dal rombo dorato in AR)
   const [puntoSc, setPuntoSc] = useState<number | null>(null);
   const n = punti.length;
 
@@ -392,6 +406,41 @@ function SegnaAperture({
         <button type="button" style={{ flex: 1 }} disabled={!!esito.errore} onClick={() => onFine(esito.punti, esito.dubbi, esito.aperture)}>
           Fine
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ---- Anteprima della chiusura a L: la stanza rettangolare ricavata da 3 angoli ----
+function AnteprimaL({ prima, dopo, onConferma, onAnnulla }: { prima: Punto[]; dopo: Punto[]; onConferma: () => void; onAnnulla: () => void }) {
+  const tutti = [...prima, ...dopo];
+  const minX = Math.min(...tutti.map((p) => p.x)), minY = Math.min(...tutti.map((p) => p.y));
+  const w = Math.max(Math.max(...tutti.map((p) => p.x)) - minX, 0.5);
+  const h = Math.max(Math.max(...tutti.map((p) => p.y)) - minY, 0.5);
+  const sc = Math.min(280 / w, 280 / h);
+  const q = (p: Punto) => `${10 + (p.x - minX) * sc},${10 + (p.y - minY) * sc}`;
+  const lati = dopo.map((p, i) => ({ a: p, b: dopo[(i + 1) % dopo.length] }));
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "#0f1226", color: "#fff", display: "flex", flexDirection: "column", padding: "1rem", gap: ".75rem", overflowY: "auto" }}>
+      <strong style={{ fontSize: "1.1rem" }}>Chiudi a L: controlla la stanza</strong>
+      <span className="muted small">
+        Con due lati presi ho ricavato il quarto angolo, supponendo angoli retti. In bianco la stanza ricavata, tratteggiata la misura originale.
+        Se non è come la stanza vera, annulla e misura tutti gli angoli.
+      </span>
+      <svg viewBox="0 0 300 300" style={{ width: "100%", maxWidth: 420, alignSelf: "center", background: "rgba(255,255,255,.05)", borderRadius: 12 }}>
+        <polyline points={prima.map(q).join(" ")} fill="none" stroke="#fbbf24" strokeWidth={2} strokeDasharray="5 4" />
+        <polygon points={dopo.map(q).join(" ")} fill="rgba(255,255,255,.08)" stroke="#fff" strokeWidth={2} />
+        {dopo.map((p, i) => {
+          const [x, y] = q(p).split(",").map(Number);
+          return <circle key={i} cx={x} cy={y} r={4} fill="#4ade80" />;
+        })}
+      </svg>
+      <span className="small">
+        {lati.map((l, i) => fmtMetri(distanza(l.a, l.b))).join(" · ")}
+      </span>
+      <div style={{ display: "flex", gap: ".5rem" }}>
+        <button type="button" className="secondary" onClick={onAnnulla}>Annulla</button>
+        <button type="button" onClick={onConferma}>Conferma e continua</button>
       </div>
     </div>
   );
