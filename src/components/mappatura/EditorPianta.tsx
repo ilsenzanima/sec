@@ -30,6 +30,7 @@ import {
   type Stanza,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
+import EditorTraccia from "./EditorTraccia";
 import { ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
   aggiungiApertura,
@@ -37,6 +38,7 @@ import {
   aggiungiFormaInPunto,
   aggiungiLinea,
   aggiungiLineaDaPunto,
+  aggiungiTraccia,
   clonaLinea,
   clonaMuroComeMuretto,
   eliminaLinea,
@@ -161,8 +163,10 @@ function EditorPiantaBase({
 
   const [sel, setSelState] = useState<Sel>(null);
   const selRef = useRef<Sel>(null);
-  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto">(null);
+  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto" | "traccia">(null);
   const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
+  const [tracciaDa, setTracciaDa] = useState<{ punto: Punto; nome: string } | null>(null); // partenza del tracciamento a mano
+  const [avvisoLocale, setAvvisoLocale] = useState<string | null>(null);
   const [formeDaPunto, setFormeDaPunto] = useState<Punto | null>(null); // nuova stanza che parte da un punto di riferimento
   const [menu, setMenu] = useState(false);
   const [sezione, setSezione] = useState<Sezione | null>(null);
@@ -978,6 +982,7 @@ function EditorPiantaBase({
           <>
             <Ib icona="⬚" nome="Stanza" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setFormeDaPunto(r.punto); setFormeAttacca(null); setModale("forme"); } }} />
             <Ib icona="▬" nome="Muretto" onClick={() => muretto_daPunto(s, ap)} />
+            <Ib icona="✏️" nome="Traccia" onClick={() => { const r = puntoRiferimento(s, ap); if (r) { setTracciaDa({ punto: r.punto, nome: "questo punto di riferimento" }); setModale("traccia"); } }} />
           </>
         )}
         <Ib icona="🗑" nome="Elimina" peric onClick={elimina} />
@@ -1445,6 +1450,7 @@ function EditorPiantaBase({
           <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
           <button type="button" onClick={() => { setImpostazioni(true); setMenu(false); }}>⚙ Aggancio, griglia, quote, unità</button>
           <button type="button" onClick={() => { setMenu(false); onRileva(); }}>📷 Rilievo AR di una stanza</button>
+          <button type="button" onClick={() => { setMenu(false); const vv = vistaRef.current; setTracciaDa({ punto: { x: vv.cx, y: vv.cy }, nome: "il centro dello schermo" }); setModale("traccia"); }}>✏️ Traccia con le quote</button>
         </div>
       )}
 
@@ -1510,6 +1516,33 @@ function EditorPiantaBase({
       </button>
 
       {/* Finestre di dialogo */}
+      {modale === "traccia" && tracciaDa && (
+        <EditorTraccia
+          unita={unita}
+          partenza={tracciaDa.nome}
+          onChiudi={() => { setModale(null); setTracciaDa(null); }}
+          onCrea={(passi) => {
+            const nuovo = prog.stanze.length + 1;
+            const r = aggiungiTraccia(progRef.current, passi, tracciaDa.punto);
+            if ("errore" in r) return r.errore;
+            onApplica(() => r.prog);
+            setTimeout(() => {
+              const ultima = progRef.current.stanze[progRef.current.stanze.length - 1];
+              if (ultima && progRef.current.stanze.length === nuovo) setSel({ t: "stanza", s: ultima.id });
+            }, 0);
+            setAvvisoLocale(r.avviso ?? null);
+            setModale(null);
+            setTracciaDa(null);
+            return null;
+          }}
+        />
+      )}
+      {avvisoLocale && (
+        <div className="ed-avviso" role="status">
+          <span>{avvisoLocale}</span>
+          <button type="button" onClick={() => setAvvisoLocale(null)} aria-label="Chiudi">✕</button>
+        </div>
+      )}
       {modale === "forme" && (
         <ModaleForme
           accanto={!!formeAttacca}

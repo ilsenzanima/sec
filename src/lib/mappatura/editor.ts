@@ -4,6 +4,7 @@
 
 import { distanza, type Apertura, type Punto, type TipoApertura } from "./geometria";
 import { aMondo, daMondo, proiettaSuSegmento } from "./aggancio";
+import { chiudiTraccia, type PassoTraccia } from "./traccia";
 import {
   aggiungiStanza,
   cambiaPuntiProg,
@@ -360,6 +361,22 @@ export function inserisciPuntiSuLato(p: Progetto, stanzaId: string, lato: number
     };
   });
   return { prog: normalizzaMuri(prog) };
+}
+
+// ---- Tracciamento continuo a mano ----
+
+// Crea la stanza dal percorso scritto a mano; la partenza sta sul punto indicato
+export function aggiungiTraccia(p: Progetto, passi: PassoTraccia[], partenza: Punto): { prog: Progetto; avviso?: string } | { errore: string } {
+  const r = chiudiTraccia(passi);
+  if (r.errore) return { errore: r.errore };
+  const forma: Forma = { id: "traccia", nome: "Stanza", punti: r.punti };
+  let prog = aggiungiFormaInPunto(p, forma, partenza);
+  const nuova = prog.stanze[prog.stanze.length - 1];
+  if (!nuova || prog.stanze.length !== p.stanze.length + 1) return { errore: "Non riesco a creare la stanza: controlla le misure." };
+  if (r.aperture.length) {
+    prog = { ...prog, stanze: prog.stanze.map((x) => (x.id === nuova.id ? { ...x, aperture: r.aperture, metodo: "tracciato a mano" } : x)) };
+  }
+  return { prog, ...(r.avviso ? { avviso: r.avviso } : {}) };
 }
 
 // ---- Linee singole (muretti) ----
