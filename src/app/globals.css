@@ -359,3 +359,15 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-avviso { position: fixed; left: .5rem; right: .5rem; top: calc(env(safe-area-inset-top) + 112px); z-index: 215; display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-radius: 14px; background: #1b2347; color: #e9ecfa; box-shadow: 0 6px 20px rgba(0,0,0,.55); font-size: .92rem; }
 .ed-avviso span { flex: 1; }
 .ed-avviso button { background: transparent; border: 0; color: inherit; font-size: 1.1rem; min-height: 36px; min-width: 36px; }
+
+/* Tracciamento a mano */
+.ed-traccia { gap: .6rem; }
+.ed-traccia-svg { width: 100%; height: auto; background: #f3f4fb; border-radius: 12px; }
+.ed-traccia-quota { display: flex; align-items: baseline; justify-content: flex-end; gap: .4rem; padding: .5rem .9rem; border-radius: 14px; background: #f3f4fb; font-size: 2rem; font-weight: 700; min-height: 3.2rem; }
+.ed-traccia-quota em { font-size: 1rem; color: #6a7194; font-style: normal; }
+.ed-tastierino { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.ed-tastierino button { min-height: 48px; border-radius: 14px; border: 1px solid #c9cfe6; background: #fff; color: #1b2140; font-size: 1.3rem; font-weight: 600; }
+.ed-traccia-dir { display: flex; gap: .45rem; }
+.ed-traccia-dir button { flex: 1; min-height: 52px; border-radius: 14px; border: 0; background: #6b58e8; color: #fff; font-size: 1rem; font-weight: 700; }
+.ed-scheda-azioni button:disabled { opacity: .4; }
+.ed-traccia-svg { max-height: 130px; }
