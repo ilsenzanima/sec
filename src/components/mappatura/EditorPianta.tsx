@@ -92,6 +92,7 @@ export type StatoSalvataggio = "salvato" | "salvo" | "errore" | "conflitto";
 
 const VERDE = "#5be3a0";
 const MURO = "#c9d4ff";
+const CONTORNO_MURO = "#6e7fd6"; // bordo del muro, un po' più scuro del riempimento
 const SFONDO = "#0b1020";
 const FLOOR = "#141c3a";
 const FLOOR_SEL = "#173247";
@@ -1000,6 +1001,11 @@ function EditorPiantaBase({
         role="img"
         aria-label="Pianta: trascina per spostare la vista, pizzica per ingrandire, tocca un angolo o un muro per selezionarlo"
       >
+        <defs>
+          <pattern id="tratteggio-muro" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="6" stroke="#8a9ae6" strokeWidth="1.6" opacity="0.55" />
+          </pattern>
+        </defs>
         <rect width={W} height={H} fill={SFONDO} />
         <path d={grigliaPath.minori} stroke="#0f1630" strokeWidth={1} fill="none" />
         <path d={grigliaPath.metri} stroke="#19224a" strokeWidth={1} fill="none" />
@@ -1024,6 +1030,9 @@ function EditorPiantaBase({
         ))}
 
         {/* 2) muri pieni, in scala: negli angoli i bordi dei muri si incontrano (niente sbordi); dove c'è una porta, una finestra o un foro il muro è interrotto */}
+        {/* tre passate: contorno scuro, riempimento, tratteggio sottile (così i giunti tra muri restano puliti) */}
+        {([0, 1, 2] as const).map((passo) => (
+        <g key={`pm${passo}`}>
         {stanzeS.map(({ s, w, sgn }) => {
           const muriPx: MuroPx[] = w.map((q, i) => ({
             a: q,
@@ -1033,7 +1042,7 @@ function EditorPiantaBase({
           }));
           const angoli = angoliMuri(muriPx, sgn);
           return (
-            <g key={`m${s.id}`} style={{ pointerEvents: "none" }}>
+            <g key={`m${passo}${s.id}`} style={{ pointerEvents: "none" }}>
               {w.map((q, i) => {
                 const r = w[(i + 1) % w.length];
                 const idMuro = s.muri[i];
@@ -1059,18 +1068,23 @@ function EditorPiantaBase({
                 if (da < 1) pezzi.push([da, 1]);
                 return (
                   <g key={i}>
-                    {evid && (
+                    {evid && passo === 0 && (
                       <line x1={q.x + m.scarto.x} y1={q.y + m.scarto.y} x2={r.x + m.scarto.x} y2={r.y + m.scarto.y} stroke={VERDE} strokeWidth={m.spessore + 9} strokeLinecap="round" opacity={0.85} />
                     )}
-                    {pezzi.map(([a, b], j) => (
-                      <polygon key={j} points={poligonoTratto(m, angoli[i], sgn, a, b).map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ")} fill={MURO} stroke={MURO} strokeWidth={0.6} strokeLinejoin="miter" />
-                    ))}
+                    {pezzi.map(([a, b], j) => {
+                      const pts = poligonoTratto(m, angoli[i], sgn, a, b).map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+                      if (passo === 0) return <polygon key={j} points={pts} fill={CONTORNO_MURO} stroke={CONTORNO_MURO} strokeWidth={3.2} strokeLinejoin="round" />;
+                      if (passo === 1) return <polygon key={j} points={pts} fill={MURO} stroke={MURO} strokeWidth={0.8} strokeLinejoin="miter" />;
+                      return m.spessore >= 7 ? <polygon key={j} points={pts} fill="url(#tratteggio-muro)" /> : null;
+                    })}
                   </g>
                 );
               })}
             </g>
           );
         })}
+        </g>
+        ))}
 
         {/* 2b) muretti (linee singole) */}
         {lineeDi(prog).map((l) => {
@@ -1093,7 +1107,9 @@ function EditorPiantaBase({
           return (
             <g key={`l${l.id}`} style={{ pointerEvents: "none" }}>
               {evid && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={VERDE} strokeWidth={sp + 9} strokeLinecap="round" opacity={0.85} />}
-              <polygon points={pts.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")} fill={MURO} stroke={MURO} strokeWidth={0.6} />
+              <polygon points={pts.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")} fill={CONTORNO_MURO} stroke={CONTORNO_MURO} strokeWidth={3.2} strokeLinejoin="round" />
+              <polygon points={pts.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")} fill={MURO} stroke={MURO} strokeWidth={0.8} />
+              {sp >= 7 && <polygon points={pts.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")} fill="url(#tratteggio-muro)" />}
               {evid && (
                 <>
                   {(["a", "b"] as const).map((k) => {
