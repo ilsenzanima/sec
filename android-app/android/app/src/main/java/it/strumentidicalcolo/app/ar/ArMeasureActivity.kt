@@ -65,6 +65,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     @Volatile private var viewportChanged = false
     @Volatile private var fixRequested = false
     @Volatile private var undoRequested = false
+    @Volatile private var torchWanted = false
+    @Volatile private var torchApply = false
+    private lateinit var torchBtn: Button
     private val anchors = ArrayList<Anchor>(2)
     private var lastHit: Pose? = null
     // Tipo di punto trovato: "plane" = piano rilevato e tracciato (preferito), "lock" = piano orizzontale
@@ -148,6 +151,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         }
         undoBtn = btn("Annulla") { undoRequested = true }
         fixBtn = btn("Fissa punto (o volume −)") { fixRequested = true }
+        torchBtn = btn("Torcia") { torchWanted = !torchWanted; torchApply = true }
         confirmBtn = btn("Fine") { confirm() }
         confirmBtn.isEnabled = false
         bottom.addView(row)
@@ -295,6 +299,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                 while (recentHits.size > 6) recentHits.removeFirst()
             } else recentHits.clear()
 
+            applyTorch(s)
             handleButtons(s)
             updateVisuals(s, frame, camera, tracking)
             publishUi(camera, tracking)
@@ -314,7 +319,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         if (maxPoints > 2 && (anchors.isNotEmpty() || !autoSnap)) {
             val planeY = if (anchors.isNotEmpty()) anchors[0].pose.ty() else floorY()
             if (planeY == null) return
-            val d = camPose.rotateVector(floatArrayOf(0f, 0f, -1f)) // direzione in cui guarda la camera
+            // Direzione del raggio: centro ESATTO dello schermo (dove è disegnato il pallino), ricavato con la stessa
+            // matrice usata per disegnare i punti. L'asse ottico della camera può non coincidere col centro dello schermo.
+            val d = centerRayDir(camera) ?: camPose.rotateVector(floatArrayOf(0f, 0f, -1f))
             if (kotlin.math.abs(d[1]) > 0.05f) {
                 val t = (planeY - o[1]) / d[1]
                 if (t in 0.2f..8f) {
@@ -340,6 +347,25 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             lastHit = best.hitPose
             lastHitDistance = best.distance
         }
+    }
+
+    /** Direzione (versore) del raggio che parte dalla camera e passa per il centro dello schermo. */
+    private fun centerRayDir(camera: Camera): FloatArray? {
+        val view = FloatArray(16); val proj = FloatArray(16); val vp = FloatArray(16); val inv = FloatArray(16)
+        camera.getViewMatrix(view, 0)
+        camera.getProjectionMatrix(proj, 0, 0.05f, 100f)
+        android.opengl.Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        if (!android.opengl.Matrix.invertM(inv, 0, vp, 0)) return null
+        fun un(z: Float): FloatArray {
+            val w = FloatArray(4)
+            android.opengl.Matrix.multiplyMV(w, 0, inv, 0, floatArrayOf(0f, 0f, z, 1f), 0)
+            return floatArrayOf(w[0] / w[3], w[1] / w[3], w[2] / w[3])
+        }
+        val a = un(-1f); val b = un(1f)
+        val dx = b[0] - a[0]; val dy = b[1] - a[1]; val dz = b[2] - a[2]
+        val n = sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
+        if (n < 1e-6f) return null
+        return floatArrayOf(dx / n, dy / n, dz / n)
     }
 
     /** Il pavimento: il piano orizzontale (rivolto in su) più basso, abbastanza grande (almeno 1 m²). */
@@ -412,6 +438,25 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             sqrt(((it[0] - m[0]) * (it[0] - m[0]) + (it[1] - m[1]) * (it[1] - m[1]) + (it[2] - m[2]) * (it[2] - m[2])).toDouble())
         }
         return if (spread < 0.03) Pose.makeTranslation(m[0], m[1], m[2]) else last
+    }
+
+    /** Accende/spegne la torcia tramite ARCore (la fotocamera è sua: CameraManager.setTorchMode non è affidabile in parallelo). */
+    private fun applyTorch(s: Session) {
+        if (!torchApply) return
+        torchApply = false
+        val want = torchWanted
+        try {
+            val c = s.config
+            c.flashMode = if (want) Config.FlashMode.TORCH else Config.FlashMode.OFF
+            s.configure(c)
+            runOnUiThread { torchBtn.text = if (want) "Torcia: ON" else "Torcia" }
+        } catch (e: Throwable) {
+            torchWanted = false
+            runOnUiThread {
+                torchBtn.text = "Torcia"
+                android.widget.Toast.makeText(this, "Torcia non disponibile su questo telefono.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun handleButtons(s: Session) {
@@ -503,7 +548,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     /** Disegna sopra la camera i piani rilevati (quello sotto il puntino in verde) e la nuvola di punti. */
     private fun updateVisuals(s: Session, frame: Frame, camera: Camera, tracking: Boolean) {
         if (!tracking) {
-            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1; overlay.grid = FloatArray(0); overlay.floorDots = FloatArray(0)
+            overlay.planes = emptyList(); overlay.cloud = FloatArray(0); overlay.hotPlane = -1; overlay.grid = FloatArray(0); overlay.floorDots = FloatArray(0); overlay.calibrating = needsCalibration()
             return
         }
         val planes = ArrayList<FloatArray>()
@@ -547,6 +592,7 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         val soloPavimento = maxPoints > 2 && !autoSnap
         overlay.planes = if (soloPavimento) emptyList() else planes
         overlay.hotPlane = if (soloPavimento) -1 else hot
+        overlay.calibrating = needsCalibration()
         overlay.grid = floorGrid(camera)
         overlay.floorDots = if (anchors.isEmpty()) floorDots(camera) else FloatArray(0)
         overlay.cloud = dots.toFloatArray()
