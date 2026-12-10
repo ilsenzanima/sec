@@ -42,6 +42,8 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         const val EXTRA_MAX_POINTS = "max_points"
         // true = aggancio automatico alle superfici rilevate (vecchio comportamento). Predefinito: spento.
         const val EXTRA_AUTO_SNAP = "auto_snap"
+        // true = l'ultimo punto è stato fissato sul primo (chiusura del giro): serve a stimare l'errore di chiusura
+        const val EXTRA_CLOSED = "closed"
         // Calibrazione: area minima (m²) del pavimento rilevato e frame di stabilità richiesti (~1 s)
         private const val CAL_AREA = 3f
         private const val CAL_FRAMES = 30
@@ -65,6 +67,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     @Volatile private var viewportChanged = false
     @Volatile private var fixRequested = false
     @Volatile private var undoRequested = false
+    @Volatile private var closeRequested = false
+    private var closedLoop = false
+    // il tracciamento si è interrotto dopo aver fissato dei punti: potrebbero essersi spostati
+    private var lostAfterFix = false
+    private var lostCount = 0
+    private lateinit var trackText: TextView
+    private lateinit var closeBtn: Button
     @Volatile private var torchWanted = false
     @Volatile private var torchApply = false
     private lateinit var torchBtn: Button
@@ -138,6 +147,11 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.argb(170, 0, 0, 0)); setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (14 * d).toInt())
         }
+        trackText = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            text = "Tracciamento: avvio"
+        }
+        bottom.addView(trackText)
         distanceText = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
             text = "Punti fissati: 0"
@@ -156,6 +170,11 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         confirmBtn.isEnabled = false
         bottom.addView(row)
 
+        closeBtn = Button(this).apply {
+            text = "Chiudi sul 1° punto (controllo errore)"; isEnabled = false
+            setOnClickListener { closeRequested = true }
+        }
+        bottom.addView(closeBtn)
         val close = Button(this).apply { text = "Chiudi senza misurare"; setOnClickListener { setResult(RESULT_CANCELED); finish() } }
         bottom.addView(close)
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -190,11 +209,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
         for (a in anchors) { val t = a.pose.translation; pts.add(t[0]); pts.add(t[1]); pts.add(t[2]) }
         if (anchors.size < minPoints) return
         // punti dubbi: presi con precisione ridotta oppure con ancora non più "tracciata" al momento della conferma
-        val low = anchors.indices.filter { fixDegraded.getOrElse(it) { false } || anchors[it].trackingState != TrackingState.TRACKING }
+        // "non tracciata" = ancora fuori dall'inquadratura (PAUSED) è normale: dubbio solo se l'ancora è stata fermata (STOPPED)
+        val low = anchors.indices.filter { fixDegraded.getOrElse(it) { false } || anchors[it].trackingState == TrackingState.STOPPED }
         val data = Intent()
             .putExtra(EXTRA_DISTANCE_MM, distanceMm())
             .putExtra(EXTRA_POINTS, pts.toFloatArray())
             .putExtra(EXTRA_LOW, low.toIntArray())
+            .putExtra(EXTRA_CLOSED, closedLoop)
         setResult(RESULT_OK, data)
         finish()
     }
@@ -292,6 +313,13 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             lastHit = null
             lastHitKind = ""
             lastHitPlane = null
+            // Tracciamento perso dopo aver fissato dei punti: segnali come dubbi (le ancore seguono le correzioni di
+            // ARCore, ma un riallineamento può averli spostati) e avvisa
+            if (!tracking && anchors.isNotEmpty() && !lostAfterFix) {
+                lostAfterFix = true; lostCount = anchors.size
+                for (i in anchors.indices) { while (fixDegraded.size <= i) fixDegraded.add(false); fixDegraded[i] = true }
+            }
+            if (anchors.isEmpty()) lostAfterFix = false
             if (tracking) { updateCalibration(); findTarget(frame, camera) }
             val h = lastHit
             if (h != null) {
@@ -467,6 +495,16 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                 if (fixDegraded.isNotEmpty()) fixDegraded.removeAt(fixDegraded.size - 1)
             }
         }
+        if (closeRequested) {
+            closeRequested = false
+            val pose = steadyPose()
+            if (pose != null && anchors.size >= 3 && anchors.size < maxPoints) {
+                anchors.add(s.createAnchor(pose))
+                fixDegraded.add(lastHitKind != "plane" && lastHitKind != "lock")
+                closedLoop = true
+                runOnUiThread { confirm() }
+            }
+        }
         if (fixRequested) {
             fixRequested = false
             val pose = steadyPose()
@@ -522,8 +560,9 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
 
         val mm = distanceMm()
         val count = anchors.size
-        if ((key + lastHitKind + calibPct) != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
-            lastStatusKey = key + lastHitKind + calibPct; lastDistanceMm = mm; lastCount = count
+        if ((key + lastHitKind + calibPct + camera.trackingState + lostAfterFix) != lastStatusKey || mm != lastDistanceMm || count != lastCount) {
+            val ts0 = camera.trackingState
+            lastStatusKey = key + lastHitKind + calibPct + camera.trackingState + lostAfterFix; lastDistanceMm = mm; lastCount = count
             runOnUiThread {
                 status.text = text
                 status.setBackgroundColor(when (key) {
@@ -536,6 +575,21 @@ class ArMeasureActivity : AppCompatActivity(), GLSurfaceView.Renderer {
                     maxPoints == 2 -> "Distanza: %.1f cm".format(mm / 10.0)
                     else -> "Punti: $count · ultimo lato: %.1f cm".format(mm / 10.0)
                 }
+                val ts = ts0
+                trackText.text = when {
+                    ts == TrackingState.TRACKING && !lostAfterFix -> "● Tracciamento: OK"
+                    ts == TrackingState.TRACKING -> "● Tracciamento ripreso, ma si era interrotto dopo $lostCount punti: quei punti potrebbero essersi spostati. Controlla la forma."
+                    ts == TrackingState.PAUSED && lostAfterFix -> "● Tracciamento PERSO dopo $lostCount punti: torna a inquadrare la zona già vista, i punti già fissati potrebbero spostarsi."
+                    ts == TrackingState.PAUSED -> "● Tracciamento LIMITATO: muovi lentamente il telefono"
+                    else -> "● Tracciamento PERSO"
+                }
+                trackText.setTextColor(when {
+                    ts == TrackingState.TRACKING && !lostAfterFix -> Color.parseColor("#00E676")
+                    ts == TrackingState.TRACKING -> Color.parseColor("#FFA726")
+                    ts == TrackingState.PAUSED && !lostAfterFix -> Color.parseColor("#FFA726")
+                    else -> Color.parseColor("#FF5252")
+                })
+                closeBtn.isEnabled = key == "ok" && count >= 3 && count < maxPoints && maxPoints > 2
                 fixBtn.isEnabled = key == "ok" && count < maxPoints
                 confirmBtn.isEnabled = count >= minPoints
                 undoBtn.isEnabled = count > 0

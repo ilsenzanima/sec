@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isNativeArAvailable, measurePoints } from "@/lib/native-ar";
+import { isNativeArAvailable, measurePoints, type Chiusura } from "@/lib/native-ar";
 import { distanza, fmtMetri, NOME_APERTURA, type Apertura, type Punto, type TipoApertura } from "@/lib/mappatura/geometria";
 import { applicaAperture, type Marcatura } from "@/lib/mappatura/aperture-ar";
 
@@ -44,7 +44,7 @@ export default function MisuraAR({
   const agganciaRef = useRef(false);
   const [errore, setErrore] = useState<string | null>(null);
   // Dopo il rilievo nativo: passo facoltativo per segnare porte, finestre e fori tra i punti presi
-  const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[] } | null>(null);
+  const [bozza, setBozza] = useState<{ punti: Punto[]; dubbi: number[]; chiusura?: Chiusura } | null>(null);
   const [attivo, setAttivo] = useState(false);
   const [hud, setHud] = useState<{ punti: Punto[]; live: number | null; mirino: boolean }>({
     punti: [],
@@ -211,6 +211,7 @@ export default function MisuraAR({
       <SegnaAperture
         punti={bozza.punti}
         dubbi={bozza.dubbi}
+        chiusura={bozza.chiusura}
         onFine={(p, d, ap) => {
           setBozza(null);
           onFine(p, d, ap);
@@ -275,10 +276,12 @@ export default function MisuraAR({
 function SegnaAperture({
   punti,
   dubbi,
+  chiusura,
   onFine,
 }: {
   punti: Punto[];
   dubbi: number[];
+  chiusura?: Chiusura;
   onFine: (punti: Punto[], dubbi: number[], aperture?: Apertura[]) => void;
 }) {
   const [marc, setMarc] = useState<Marcatura[]>([]);
@@ -321,6 +324,12 @@ function SegnaAperture({
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "#0f1226", color: "#fff", display: "flex", flexDirection: "column", padding: "1rem", gap: ".75rem", overflowY: "auto" }}>
       <strong style={{ fontSize: "1.1rem" }}>Segna porte, finestre e fori</strong>
+      {chiusura && (
+        <span className="small" style={{ background: "rgba(255,255,255,.1)", padding: ".5rem .75rem", borderRadius: 8 }}>
+          Controllo di chiusura: tornando sul primo punto l&apos;AR è fuori di {fmtMetri(chiusura.errore)} su {fmtMetri(chiusura.perimetro)} di percorso
+          ({((100 * chiusura.errore) / chiusura.perimetro).toFixed(1).replace(".", ",")}%). L&apos;errore è stato distribuito sui punti in proporzione al percorso.
+        </span>
+      )}
       <span className="muted small">
         Tocca il tratto tra il punto dove inizia l&apos;apertura e quello dove finisce, poi scegli cos&apos;è. I due punti vengono tolti: resta il muro da angolo ad angolo con l&apos;apertura e le sue misure. Per un punto di riferimento (per esempio dove il tetto è più alto) tocca il punto: non spezza il muro. Se non ce ne sono, premi Fine.
       </span>

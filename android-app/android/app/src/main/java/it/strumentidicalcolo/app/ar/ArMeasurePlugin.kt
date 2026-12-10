@@ -58,6 +58,7 @@ class ArMeasurePlugin : Plugin() {
             }
             val low = JSArray()
             (data.getIntArrayExtra(ArMeasureActivity.EXTRA_LOW) ?: IntArray(0)).forEach { low.put(it) }
+            ret.put("closed", data.getBooleanExtra(ArMeasureActivity.EXTRA_CLOSED, false))
             ret.put("lowConfidence", low) // indici dei punti presi con tracciamento ridotto
             ret.put("cancelled", false)
             ret.put("distanceMm", Math.round(mm))
