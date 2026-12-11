@@ -1283,9 +1283,13 @@ function EditorPiantaBase({
                     })()}
                     {a.tipo === "passaggio" && (
                       <>
-                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1.5} strokeDasharray="5 4" />
-                        <line x1={x0 - n.x * 6} y1={y0 - n.y * 6} x2={x0 + n.x * 6} y2={y0 + n.y * 6} stroke={colore} strokeWidth={2.5} />
-                        <line x1={x1 - n.x * 6} y1={y1 - n.y * 6} x2={x1 + n.x * 6} y2={y1 + n.y * 6} stroke={colore} strokeWidth={2.5} />
+                        {/* il vuoto: si cancella ogni traccia del muro e si disegna un varco ben visibile (fascia + soglia tratteggiata sui due lati del muro) */}
+                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={SFONDO} strokeWidth={spMuro + 8} strokeLinecap="butt" />
+                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={spMuro} strokeLinecap="butt" opacity={0.18} />
+                        <line x1={x0 + n.x * (spMuro / 2)} y1={y0 + n.y * (spMuro / 2)} x2={x1 + n.x * (spMuro / 2)} y2={y1 + n.y * (spMuro / 2)} stroke={colore} strokeWidth={2} strokeDasharray="6 4" />
+                        <line x1={x0 - n.x * (spMuro / 2)} y1={y0 - n.y * (spMuro / 2)} x2={x1 - n.x * (spMuro / 2)} y2={y1 - n.y * (spMuro / 2)} stroke={colore} strokeWidth={2} strokeDasharray="6 4" />
+                        <line x1={x0 - n.x * (spMuro / 2 + 3)} y1={y0 - n.y * (spMuro / 2 + 3)} x2={x0 + n.x * (spMuro / 2 + 3)} y2={y0 + n.y * (spMuro / 2 + 3)} stroke={colore} strokeWidth={3} />
+                        <line x1={x1 - n.x * (spMuro / 2 + 3)} y1={y1 - n.y * (spMuro / 2 + 3)} x2={x1 + n.x * (spMuro / 2 + 3)} y2={y1 + n.y * (spMuro / 2 + 3)} stroke={colore} strokeWidth={3} />
                       </>
                     )}
                     {ww > 16 && (
