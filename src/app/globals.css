@@ -371,3 +371,10 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-traccia-dir button { flex: 1; min-height: 52px; border-radius: 14px; border: 0; background: #6b58e8; color: #fff; font-size: 1rem; font-weight: 700; }
 .ed-scheda-azioni button:disabled { opacity: .4; }
 .ed-traccia-svg { max-height: 130px; }
+
+/* Menu del tasto destro sul disegno (desktop): le stesse azioni della barra in alto, in colonna */
+.ed-menu-dx { position: absolute; z-index: 6; width: 220px; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; border-radius: 14px; background: var(--surf); box-shadow: 0 6px 20px rgba(0,0,0,.55); }
+.ed-menu-dx .ed-chip { padding: .4rem .6rem; }
+.ed-menu-dx .ed-testo { padding: .3rem .6rem; }
+.ed-menu-dx .ed-ib { flex-direction: row; justify-content: flex-start; gap: .6rem; width: 100%; min-height: 40px; padding: 0 .6rem; border-radius: 10px; font-size: .95rem; }
+.ed-menu-dx .ed-ib:hover { background: var(--surf2); }
