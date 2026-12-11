@@ -1037,7 +1037,7 @@ function EditorPiantaBase({
   }, [overlayAperto]);
 
   return (
-    <div ref={radice} className="ed-root" onContextMenu={menuTastoDestro}>
+    <div ref={radice} className={sezione ? "ed-root ed-diviso" : "ed-root"} onContextMenu={menuTastoDestro}>
       <svg
         ref={svgRef}
         className="ed-svg"
