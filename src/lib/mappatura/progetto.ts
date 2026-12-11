@@ -594,6 +594,7 @@ export function normalizzaMuri(prog: Progetto, tol: number = RAGGIO_AGGANCIO): P
 
 export type RigaRiepilogo = {
   id: string;
+  numero: number; // numero della stanza: lo stesso nel Riepilogo e nel disegno
   nome: string;
   area: number;
   perimetro: number;
@@ -602,9 +603,17 @@ export type RigaRiepilogo = {
   aperture: number;
 };
 
+// Numero di ogni stanza (1, 2, 3…) nell'ordine del progetto, tutti i piani insieme: lo usano Riepilogo e disegno
+export function numeriStanze(p: Progetto): Record<string, number> {
+  const m: Record<string, number> = {};
+  p.stanze.forEach((s, i) => { m[s.id] = i + 1; });
+  return m;
+}
+
 export function riepilogo(p: Progetto): { righe: RigaRiepilogo[]; areaTotale: number } {
-  const righe = p.stanze.map((s) => ({
+  const righe = p.stanze.map((s, i) => ({
     id: s.id,
+    numero: i + 1,
     nome: s.nome.trim() || "Senza nome",
     area: area(s.punti),
     perimetro: perimetro(s.punti),

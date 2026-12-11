@@ -628,14 +628,20 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   }
 
   // Parti della pagina riusate anche nel pannello dell'editor (così non si esce dal canvas)
-  const riepilogoJsx = (
+  const riepilogoDi = (vaiA?: (id: string) => void) => (
     <>
       {prog.stanze.length > 0 && (
         <div className="card stack" style={{ marginTop: "1rem" }}>
           <h2>Riepilogo rilievo</h2>
           <div className="stack" style={{ gap: ".5rem" }}>
             {righe.map((r) => (
-              <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
+              <div
+                key={r.id}
+                className={vaiA ? "riga-lato riga-vai" : "riga-lato"}
+                style={{ alignItems: "center" }}
+                {...(vaiA ? { role: "button", tabIndex: 0, title: "Mostra sul disegno", onClick: () => vaiA(r.id), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); vaiA(r.id); } } } : {})}
+              >
+                <span className="num-stanza" aria-label={`Stanza ${r.numero}`}>{r.numero}</span>
                 <span style={{ flex: 1 }}>
                   <strong>{r.nome}</strong>
                   <br />
@@ -654,6 +660,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       )}
     </>
   );
+  const riepilogoJsx = riepilogoDi();
   const salvataggioJsx = (
       <div className="card stack" style={{ marginTop: "1rem" }}>
         <h2>Salvataggio</h2>
@@ -673,8 +680,8 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       </div>
   );
 
-  const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio", focus?: "misure" | "aperture") => {
-    if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoJsx : <p className="muted">Nessuna stanza nel progetto.</p>;
+  const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio", focus?: "misure" | "aperture", vaiA?: (id: string) => void) => {
+    if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoDi(vaiA) : <p className="muted">Nessuna stanza nel progetto.</p>;
     if (sezione === "salvataggio")
       return (
         <>
