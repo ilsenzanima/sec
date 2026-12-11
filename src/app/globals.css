@@ -287,12 +287,23 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-chip { display: flex; flex-direction: column; justify-content: center; padding: 0 .6rem; font-weight: 600; font-size: .9rem; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 .ed-chip small { color: var(--muted); font-weight: 500; font-size: .75rem; }
 .ed-ib {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 56px; padding: .3rem .4rem; width: auto;
-  background: var(--surf2); color: var(--testo); border: 0; border-radius: 12px; font-size: .68rem; font-weight: 600; min-height: 52px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-width: 44px; min-height: 44px; padding: 0 .6rem; width: auto;
+  background: transparent; color: var(--testo); border: 0; border-radius: 12px; font-size: .9rem; font-weight: 600; cursor: pointer;
 }
-.ed-ib span { font-size: 1.25rem; line-height: 1.1; }
+.ed-ib:hover { background: var(--surf2); }
+.ed-ib:active, .ed-ib-on { background: var(--surf2); }
+.ed-ib-lab { background: var(--surf2); padding: 0 .85rem 0 .7rem; }
+.ed-ib .ed-svg { flex: 0 0 auto; }
 .ed-ib.ed-peric { color: var(--err); }
 .ed-ib:disabled { opacity: .4; }
+.ed-ctx-wrap { position: absolute; left: .5rem; right: .5rem; top: calc(env(safe-area-inset-top) + 56px); z-index: 3; }
+.ed-ctx-wrap .ed-ctx { position: static; }
+.ed-altro { position: absolute; right: 0; top: calc(100% + 6px); min-width: 220px; display: flex; flex-direction: column; gap: .1rem; padding: .35rem; border-radius: 14px; background: var(--surf); box-shadow: 0 6px 20px rgba(0,0,0,.55); }
+.ed-ib-riga { justify-content: flex-start; width: 100%; padding: 0 .7rem; font-weight: 500; font-size: .95rem; }
+.ed-ib-riga:hover { background: var(--surf2); }
+.riga-vai { cursor: pointer; border-radius: 10px; padding: .4rem .5rem; margin: 0 -.5rem; }
+.riga-vai:hover, .riga-vai:focus-visible { background: var(--surf2); outline: none; }
+.num-stanza { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border-radius: 50%; background: #2a3160; border: 1.5px solid #b4a8ff; color: #fff; font-weight: 700; font-size: .85rem; margin-right: .6rem; }
 .ed-fab {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 3; width: auto;
   padding: .8rem 1.4rem; border-radius: 999px; font-size: 1rem; background: linear-gradient(145deg, #a595ff, #7664ee); color: #fff;
@@ -376,8 +387,6 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-menu-dx { position: absolute; z-index: 6; width: 220px; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; border-radius: 14px; background: var(--surf); box-shadow: 0 6px 20px rgba(0,0,0,.55); }
 .ed-menu-dx .ed-chip { padding: .4rem .6rem; }
 .ed-menu-dx .ed-testo { padding: .3rem .6rem; }
-.ed-menu-dx .ed-ib { flex-direction: row; justify-content: flex-start; gap: .6rem; width: 100%; min-height: 40px; padding: 0 .6rem; border-radius: 10px; font-size: .95rem; }
-.ed-menu-dx .ed-ib:hover { background: var(--surf2); }
 
 /* Scelta «Da / A» dei punti di una porta o finestra */
 .ed-da-a { display: flex; gap: .6rem; flex-wrap: wrap; }
