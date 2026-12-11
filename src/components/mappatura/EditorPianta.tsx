@@ -28,6 +28,7 @@ import {
   stanzaCondivisa,
   type Progetto,
   type Stanza,
+  puntoBloccato,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
 import EditorTraccia from "./EditorTraccia";
@@ -474,6 +475,9 @@ function EditorPiantaBase({
       if (s.bloccata) return null;
       if (t.t === "lato" && muroBloccato(t.i)) return null;
       if (t.t === "punto" && (muroBloccato(t.i) || muroBloccato((t.i - 1 + s.punti.length) % s.punti.length))) return null;
+      // lati «Verificati» (misurati col metro): gli angoli non si muovono; si può solo spostare tutta la stanza
+      if (t.t === "punto" && puntoBloccato(s, t.i)) return null;
+      if (t.t === "lato" && (puntoBloccato(s, t.i) || puntoBloccato(s, t.i + 1))) return null;
     }
     const mondo = puntiMondo(s);
     const p0 = toW(x, y);
@@ -940,7 +944,7 @@ function EditorPiantaBase({
         <>
           <span className="ed-chip">
             {s.nome.trim() || "Stanza"}{s.bloccata ? " 🔒" : ""}
-            <small>{fmtMq(area(s.punti))}</small>
+            <small>{fmtMq(area(s.punti))}{s.stati.some((x) => x === "verificata") ? " · 🔒 lati verificati" : ""}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("stanza")} />
           <Ib icona={s.bloccata ? "🔓" : "🔒"} nome={s.bloccata ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? { ...r, bloccata: !r.bloccata || undefined } : r)) }))} />
@@ -955,11 +959,11 @@ function EditorPiantaBase({
       return (
         <>
           <span className="ed-chip">
-            Angolo {selValida.i + 1}
-            <small>trascinalo</small>
+            Angolo {selValida.i + 1}{puntoBloccato(s, selValida.i) ? " 🔒" : ""}
+            <small>{puntoBloccato(s, selValida.i) ? "lato verificato" : "trascinalo"}</small>
           </span>
           <Ib icona="✏️" nome="Traccia" onClick={() => { const pt = puntiMondo(s)[selValida.i]; if (pt) { setTracciaDa({ punto: pt, nome: `l'angolo ${selValida.i + 1}` }); setModale("traccia"); } }} />
-          <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3} onClick={elimina} />
+          <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3 || puntoBloccato(s, selValida.i)} onClick={elimina} />
         </>
       );
     }
@@ -970,7 +974,7 @@ function EditorPiantaBase({
       return (
         <>
           <span className="ed-chip">
-            Muro {i + 1}{bloccatoLato ? " 🔒" : ""}
+            Muro {i + 1}{bloccatoLato || s.stati[i] === "verificata" ? " 🔒" : ""}
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
@@ -1646,7 +1650,10 @@ function EditorPiantaBase({
             onChiudi={() => setModale(null)}
             onApplica={(e) => {
               const L = daTesto(e.lunghezza);
-              if (L > 0 && Math.abs(L - lun) > 1e-6) onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
+              if (L > 0 && Math.abs(L - lun) > 1e-6) {
+                if (puntoBloccato(s, i + 1)) setAvvisoLocale("Questo lato è verificato (o lo è un lato vicino): per cambiare la misura togli la spunta «Verificata» in Misure.");
+                else onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
+              }
               const sp = parseFloat(e.spessore.replace(",", ".")) / 100;
               if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessoreMuroIntero(p, idMuro, sp, s.id), "t:spessore");
               const al = invertiAl ? scambia(e.allineamento) : e.allineamento;

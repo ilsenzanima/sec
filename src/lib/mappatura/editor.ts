@@ -18,6 +18,7 @@ import {
   type Linea,
   type Progetto,
   type Stanza,
+  puntoBloccato,
 } from "./progetto";
 
 // ---- Forme di partenza (metri; il primo lato è orizzontale) ----
@@ -152,6 +153,7 @@ export function eliminaStanza(p: Progetto, stanzaId: string): Progetto {
 // ---- Angolo: elimina (i due lati vicini diventano un lato solo) ----
 
 export function eliminaAngolo(p: Progetto, stanzaId: string, i: number): Progetto {
+  { const s0 = p.stanze.find((x) => x.id === stanzaId); if (s0 && puntoBloccato(s0, i)) return p; } // lati verificati: non si toccano
   const s = p.stanze.find((x) => x.id === stanzaId);
   if (!s || s.punti.length <= 3 || !s.punti[i]) return p;
   const n = s.punti.length;
