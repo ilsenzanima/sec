@@ -113,6 +113,7 @@ export function ModaleApertura({
   unita,
   intervalli = [],
   lunghezzaMuro = 0,
+  nuova = false,
   onApplica,
   onChiudi,
   onElimina,
@@ -124,20 +125,32 @@ export function ModaleApertura({
   // tratti del muro tra due punti consecutivi (angoli o punti di riferimento), in metri
   intervalli?: { da: number; a: number; nomeDa: string; nomeA: string }[];
   lunghezzaMuro?: number;
+  // appena inserita: i due punti preselezionati danno subito larghezza e distanze dagli angoli
+  nuova?: boolean;
   onApplica: (e: EsitoApertura) => void;
   onChiudi: () => void;
   onElimina: () => void;
 }) {
-  const [v, setV] = useState(iniziale);
   const k = unita === "cm" ? 100 : 1;
   const num = (t: string) => parseFloat(t.replace(",", ".")) || 0;
   const fmt = (m: number) => String(Math.round(m * k * 100) / 100).replace(".", ",");
   // punti del muro in ordine: angolo, punti di riferimento, angolo
   const punti = intervalli.length ? [{ pos: intervalli[0].da, nome: intervalli[0].nomeDa }, ...intervalli.map((t) => ({ pos: t.a, nome: t.nomeA }))] : [];
+  // tratto in cui cade il centro dell'apertura iniziale (i punti preselezionati)
+  const centroIni = (num(iniziale.a) + num(iniziale.larghezza) / 2) / k;
+  const trattoIni = Math.max(intervalli.findIndex((t) => centroIni >= t.da - 1e-6 && centroIni <= t.a + 1e-6), 0);
+  // all'apertura di un inserimento nuovo con punti preselezionati, applico subito lo stesso calcolo del cambio manuale
+  const calcolaSubito = nuova && iniziale.tipo !== "riferimento" && intervalli.length > 1 && punti[trattoIni + 1].pos - punti[trattoIni].pos > 1e-6;
+  const [v, setV] = useState<EsitoApertura>(() => {
+    if (!calcolaSubito) return iniziale;
+    const pos = punti[trattoIni].pos;
+    const w = punti[trattoIni + 1].pos - pos;
+    return { ...iniziale, a: fmt(pos), larghezza: fmt(w), b: fmt(Math.max(lunghezzaMuro - pos - w, 0)), ultimo: "a" };
+  });
   // dal valore di "a" e dalla larghezza capisco tra quali punti cade l'apertura (se non ho scelto io)
   const centro = (num(v.a) + num(v.larghezza) / 2) / k;
   const trattoAuto = Math.max(intervalli.findIndex((t) => centro >= t.da - 1e-6 && centro <= t.a + 1e-6), 0);
-  const [scelti, setScelti] = useState<{ da: number; a: number } | null>(null);
+  const [scelti, setScelti] = useState<{ da: number; a: number } | null>(calcolaSubito ? { da: trattoIni, a: trattoIni + 1 } : null);
   const daI = scelti ? scelti.da : trattoAuto;
   const aI = scelti ? scelti.a : trattoAuto + 1;
   // scelti i due punti, l'apertura occupa tutto lo spazio tra loro: la larghezza è la loro distanza

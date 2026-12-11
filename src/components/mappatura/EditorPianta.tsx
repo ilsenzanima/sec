@@ -847,6 +847,13 @@ function EditorPiantaBase({
     setMenu(false);
   }
 
+  // id dell'apertura appena inserita: al primo "Modifica" i punti preselezionati danno subito le misure
+  const [aperturaNuova, setAperturaNuova] = useState<number | null>(null);
+  // chiusa la scheda, l'apertura non è più "nuova": riaprendola non si ricalcolano le misure
+  useEffect(() => {
+    if (modale !== "apertura") setAperturaNuova(null);
+  }, [modale]);
+
   // porta, finestra o foro sul muro scelto (a metà): poi si sistema con "Modifica"
   function aggiungiCostruzione(tipo: TipoApertura) {
     if (selValida?.t !== "lato") return;
@@ -856,6 +863,7 @@ function EditorPiantaBase({
     const id = s.aperture.reduce((m, a) => Math.max(m, a.id), 0) + 1;
     onApplica((p) => aggiungiApertura(p, s.id, selValida.i, tipo, lun / 2));
     setSel({ t: "apertura", s: s.id, id });
+    setAperturaNuova(id);
   }
 
   // ---- Numeri nelle unità scelte ----
@@ -1833,6 +1841,7 @@ function EditorPiantaBase({
           <ModaleApertura
             intervalli={intervalli}
             lunghezzaMuro={lun}
+            nuova={aperturaNuova === ap.id}
             iniziale={ini}
             angoloA={ap.lato + 1}
             angoloB={((ap.lato + 1) % n) + 1}
