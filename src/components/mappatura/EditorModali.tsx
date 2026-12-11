@@ -129,20 +129,25 @@ export function ModaleApertura({
   onElimina: () => void;
 }) {
   const [v, setV] = useState(iniziale);
-  const [tratto, setTratto] = useState(-1);
   const k = unita === "cm" ? 100 : 1;
   const num = (t: string) => parseFloat(t.replace(",", ".")) || 0;
   const fmt = (m: number) => String(Math.round(m * k * 100) / 100).replace(".", ",");
-  // dal valore di "a" e dalla larghezza capisco in quale tratto cade l'apertura
+  // punti del muro in ordine: angolo, punti di riferimento, angolo
+  const punti = intervalli.length ? [{ pos: intervalli[0].da, nome: intervalli[0].nomeDa }, ...intervalli.map((t) => ({ pos: t.a, nome: t.nomeA }))] : [];
+  // dal valore di "a" e dalla larghezza capisco tra quali punti cade l'apertura (se non ho scelto io)
   const centro = (num(v.a) + num(v.larghezza) / 2) / k;
-  const trattoAttuale = tratto >= 0 ? tratto : intervalli.findIndex((t) => centro >= t.da - 1e-6 && centro <= t.a + 1e-6);
-  const iv = trattoAttuale >= 0 ? intervalli[trattoAttuale] : undefined;
-  const scelgoTratto = (i: number) => {
-    const t = intervalli[i];
-    const w = num(v.larghezza) / k;
-    const pos = t.da + Math.max((t.a - t.da - w) / 2, 0);
-    setTratto(i);
-    setV({ ...v, a: fmt(pos), b: fmt(Math.max(lunghezzaMuro - pos - w, 0)), ultimo: "a" });
+  const trattoAuto = Math.max(intervalli.findIndex((t) => centro >= t.da - 1e-6 && centro <= t.a + 1e-6), 0);
+  const [scelti, setScelti] = useState<{ da: number; a: number } | null>(null);
+  const daI = scelti ? scelti.da : trattoAuto;
+  const aI = scelti ? scelti.a : trattoAuto + 1;
+  // scelti i due punti, l'apertura occupa tutto lo spazio tra loro: la larghezza è la loro distanza
+  const scelgoPunti = (da: number, a: number) => {
+    if (a <= da) a = Math.min(da + 1, punti.length - 1);
+    if (a <= da) da = a - 1;
+    const pos = punti[da].pos;
+    const w = punti[a].pos - pos;
+    setScelti({ da, a });
+    setV({ ...v, a: fmt(pos), larghezza: fmt(w), b: fmt(Math.max(lunghezzaMuro - pos - w, 0)), ultimo: "a" });
   };
   return (
     <Scheda
@@ -194,21 +199,28 @@ export function ModaleApertura({
         </>
       )}
       {intervalli.length > 1 && v.tipo !== "riferimento" && (
-        <div className="ed-riga-scelta">
-          <span>Tra quali punti</span>
-          <div className="ed-scelta">
-            {intervalli.map((t, i) => (
-              <button key={i} type="button" className={i === trattoAttuale ? "on" : ""} onClick={() => scelgoTratto(i)}>
-                {t.nomeDa}–{t.nomeA}
-              </button>
-            ))}
+        <>
+          <div className="ed-riga-scelta">
+            <span>Tra quali punti</span>
+            <div className="ed-da-a">
+              <label>
+                Da
+                <select value={daI} onChange={(e) => scelgoPunti(Number(e.target.value), aI)}>
+                  {punti.slice(0, -1).map((q, i) => (
+                    <option key={i} value={i}>{q.nome}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                A
+                <select value={aI} onChange={(e) => scelgoPunti(daI, Number(e.target.value))}>
+                  {punti.map((q, i) => (i > daI ? <option key={i} value={i}>{q.nome}</option> : null))}
+                </select>
+              </label>
+            </div>
           </div>
-        </div>
-      )}
-      {v.tipo !== "riferimento" && iv && (
-        <p className="ed-nota">
-          Dal punto {iv.nomeDa}: {fmt(num(v.a) / k - iv.da)} {unita}. Dal punto {iv.nomeA}: {fmt(iv.a - num(v.a) / k - num(v.larghezza) / k)} {unita}.
-        </p>
+          {scelti && <p className="ed-nota">Larghezza = distanza tra i due punti ({fmt(punti[aI].pos - punti[daI].pos)} {unita}). Puoi comunque cambiarla qui sotto.</p>}
+        </>
       )}
       <Numero etichetta={`Dall'angolo ${angoloA}`} valore={v.a} suffisso={unita} onCambia={(a) => setV({ ...v, a, ultimo: "a" })} />
       {v.tipo !== "riferimento" && <Numero etichetta="Larghezza" valore={v.larghezza} suffisso={unita} onCambia={(larghezza) => setV({ ...v, larghezza })} />}

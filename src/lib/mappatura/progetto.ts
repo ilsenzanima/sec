@@ -262,8 +262,19 @@ export function adattaAperture(vecchi: Punto[], nuovi: Punto[], aperture: Apertu
   });
 }
 
+// Un lato «verificato» (misurato col metro) è bloccato: i suoi due angoli non si muovono finché non si toglie la spunta.
+export function lungoVerificato(s: Stanza, i: number): boolean {
+  return s.stati[i] === "verificata";
+}
+// Un angolo è bloccato se almeno uno dei due lati che vi arrivano è verificato
+export function puntoBloccato(s: Stanza, i: number): boolean {
+  const n = s.punti.length;
+  return lungoVerificato(s, ((i % n) + n) % n) || lungoVerificato(s, (i - 1 + n) % n);
+}
+
 // Sposta un angolo della stanza (coordinate della stanza). I due lati toccati tornano "abbozzati".
 function conPunto(s: Stanza, i: number, nuovo: Punto): Stanza {
+  if (puntoBloccato(s, i)) return s;
   const punti = s.punti.map((q, j) => (j === i ? { x: nuovo.x, y: nuovo.y } : q));
   return {
     ...s,
@@ -301,6 +312,8 @@ export function spostaPuntoProg(p: Progetto, stanzaId: string, i: number, nuovo:
 export function cambiaPuntiProg(p: Progetto, stanzaId: string, punti: Punto[], verificati: number[], daInvalidare: number[] = []): Progetto {
   const s0 = p.stanze.find((x) => x.id === stanzaId);
   if (!s0 || punti.length !== s0.punti.length) return p;
+  // un angolo di un lato verificato non si sposta: si rifiuta tutta la modifica
+  if (punti.some((pt, j) => (pt.x !== s0.punti[j].x || pt.y !== s0.punti[j].y) && puntoBloccato(s0, j))) return p;
   let q = p;
   punti.forEach((pt, j) => {
     if (pt.x !== s0.punti[j].x || pt.y !== s0.punti[j].y) q = spostaPuntoProg(q, stanzaId, j, pt);

@@ -28,6 +28,7 @@ import {
   stanzaCondivisa,
   type Progetto,
   type Stanza,
+  puntoBloccato,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
 import EditorTraccia from "./EditorTraccia";
@@ -132,7 +133,9 @@ function EditorPiantaBase({
   onChiudiAvviso,
   renderPannello,
   fantasma,
+  onOverlay,
 }: {
+  onOverlay?: (aperto: boolean) => void; // c'è un pannello o una finestra aperta: il selettore del piano si nasconde
   fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
   prog: Progetto;
   onApplica: (fn: (p: Progetto) => Progetto, chiave?: string) => void;
@@ -169,6 +172,7 @@ function EditorPiantaBase({
   const [avvisoLocale, setAvvisoLocale] = useState<string | null>(null);
   const [formeDaPunto, setFormeDaPunto] = useState<Punto | null>(null); // nuova stanza che parte da un punto di riferimento
   const [menu, setMenu] = useState(false);
+  const [menuDx, setMenuDx] = useState<{ x: number; y: number } | null>(null); // menu del tasto destro (desktop)
   const [sezione, setSezione] = useState<Sezione | null>(null);
   const [focus, setFocus] = useState<"misure" | "aperture" | undefined>(undefined);
   const [impostazioni, setImpostazioni] = useState(false);
@@ -471,6 +475,9 @@ function EditorPiantaBase({
       if (s.bloccata) return null;
       if (t.t === "lato" && muroBloccato(t.i)) return null;
       if (t.t === "punto" && (muroBloccato(t.i) || muroBloccato((t.i - 1 + s.punti.length) % s.punti.length))) return null;
+      // lati «Verificati» (misurati col metro): gli angoli non si muovono; si può solo spostare tutta la stanza
+      if (t.t === "punto" && puntoBloccato(s, t.i)) return null;
+      if (t.t === "lato" && (puntoBloccato(s, t.i) || puntoBloccato(s, t.i + 1))) return null;
     }
     const mondo = puntiMondo(s);
     const p0 = toW(x, y);
@@ -591,6 +598,18 @@ function EditorPiantaBase({
 
   function giu(e: React.PointerEvent) {
     const p = pos(e);
+    setMenuDx(null);
+    // clic su una pillola con la quota: si apre la finestra del muro per correggere la misura
+    const pillola = (e.target as Element).closest?.("[data-quota]")?.getAttribute("data-quota");
+    if (pillola && ptrs.current.size === 0) {
+      const [sid, ii] = pillola.split("|");
+      setImpostazioni(false);
+      setMenu(false);
+      setSel({ t: "lato", s: sid, i: Number(ii) });
+      onSeleziona(sid);
+      setModale("linea");
+      return;
+    }
     ptrs.current.set(e.pointerId, p);
     try {
       svgRef.current?.setPointerCapture(e.pointerId);
@@ -671,6 +690,7 @@ function EditorPiantaBase({
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
       if (bloccoRef.current) return;
       if (e.key === "Escape") {
+        setMenuDx(null);
         setSel(null);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         elimina();
@@ -924,7 +944,7 @@ function EditorPiantaBase({
         <>
           <span className="ed-chip">
             {s.nome.trim() || "Stanza"}{s.bloccata ? " 🔒" : ""}
-            <small>{fmtMq(area(s.punti))}</small>
+            <small>{fmtMq(area(s.punti))}{s.stati.some((x) => x === "verificata") ? " · 🔒 lati verificati" : ""}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("stanza")} />
           <Ib icona={s.bloccata ? "🔓" : "🔒"} nome={s.bloccata ? "Sblocca" : "Blocca"} onClick={() => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? { ...r, bloccata: !r.bloccata || undefined } : r)) }))} />
@@ -939,11 +959,11 @@ function EditorPiantaBase({
       return (
         <>
           <span className="ed-chip">
-            Angolo {selValida.i + 1}
-            <small>trascinalo</small>
+            Angolo {selValida.i + 1}{puntoBloccato(s, selValida.i) ? " 🔒" : ""}
+            <small>{puntoBloccato(s, selValida.i) ? "lato verificato" : "trascinalo"}</small>
           </span>
           <Ib icona="✏️" nome="Traccia" onClick={() => { const pt = puntiMondo(s)[selValida.i]; if (pt) { setTracciaDa({ punto: pt, nome: `l'angolo ${selValida.i + 1}` }); setModale("traccia"); } }} />
-          <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3} onClick={elimina} />
+          <Ib icona="🗑" nome="Elimina angolo" peric disabilitato={s.punti.length <= 3 || puntoBloccato(s, selValida.i)} onClick={elimina} />
         </>
       );
     }
@@ -954,7 +974,7 @@ function EditorPiantaBase({
       return (
         <>
           <span className="ed-chip">
-            Muro {i + 1}{bloccatoLato ? " 🔒" : ""}
+            Muro {i + 1}{bloccatoLato || s.stati[i] === "verificata" ? " 🔒" : ""}
             <small>{fmtMetri(lun)}</small>
           </span>
           <Ib icona="✎" nome="Modifica" onClick={() => setModale("linea")} />
@@ -993,8 +1013,35 @@ function EditorPiantaBase({
 
   const contesto = barraContesto();
 
+  // Desktop: il tasto destro sul disegno apre, sotto il cursore, le stesse azioni della barra in alto
+  function menuTastoDestro(e: React.MouseEvent) {
+    e.preventDefault();
+    if (!window.matchMedia("(pointer: fine)").matches) return; // sul telefono il tocco lungo non fa nulla
+    if ((e.target as HTMLElement).closest(".ed-ctx, .ed-top, .ed-pannello, .ed-modale, .ed-menu, .ed-menu-dx")) return;
+    if (bloccoRef.current || sezione) return;
+    const r = radice.current!.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    const target = colpisci(x, y);
+    setMenu(false);
+    setImpostazioni(false);
+    if (!target) {
+      setMenuDx(null);
+      return;
+    }
+    tocco(target);
+    setMenuDx({ x, y });
+  }
+
+  // il selettore del piano (fuori da qui) si nasconde quando c'è un pannello o una finestra aperta
+  const overlayAperto = !!sezione || !!modale;
+  useEffect(() => {
+    onOverlay?.(overlayAperto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayAperto]);
+
   return (
-    <div ref={radice} className="ed-root" onContextMenu={(e) => e.preventDefault()}>
+    <div ref={radice} className={sezione ? "ed-root ed-diviso" : "ed-root"} onContextMenu={menuTastoDestro}>
       <svg
         ref={svgRef}
         className="ed-svg"
@@ -1236,9 +1283,13 @@ function EditorPiantaBase({
                     })()}
                     {a.tipo === "passaggio" && (
                       <>
-                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={1.5} strokeDasharray="5 4" />
-                        <line x1={x0 - n.x * 6} y1={y0 - n.y * 6} x2={x0 + n.x * 6} y2={y0 + n.y * 6} stroke={colore} strokeWidth={2.5} />
-                        <line x1={x1 - n.x * 6} y1={y1 - n.y * 6} x2={x1 + n.x * 6} y2={y1 + n.y * 6} stroke={colore} strokeWidth={2.5} />
+                        {/* il vuoto: si cancella ogni traccia del muro e si disegna un varco ben visibile (fascia + soglia tratteggiata sui due lati del muro) */}
+                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={SFONDO} strokeWidth={spMuro + 8} strokeLinecap="butt" />
+                        <line x1={x0} y1={y0} x2={x1} y2={y1} stroke={colore} strokeWidth={spMuro} strokeLinecap="butt" opacity={0.18} />
+                        <line x1={x0 + n.x * (spMuro / 2)} y1={y0 + n.y * (spMuro / 2)} x2={x1 + n.x * (spMuro / 2)} y2={y1 + n.y * (spMuro / 2)} stroke={colore} strokeWidth={2} strokeDasharray="6 4" />
+                        <line x1={x0 - n.x * (spMuro / 2)} y1={y0 - n.y * (spMuro / 2)} x2={x1 - n.x * (spMuro / 2)} y2={y1 - n.y * (spMuro / 2)} stroke={colore} strokeWidth={2} strokeDasharray="6 4" />
+                        <line x1={x0 - n.x * (spMuro / 2 + 3)} y1={y0 - n.y * (spMuro / 2 + 3)} x2={x0 + n.x * (spMuro / 2 + 3)} y2={y0 + n.y * (spMuro / 2 + 3)} stroke={colore} strokeWidth={3} />
+                        <line x1={x1 - n.x * (spMuro / 2 + 3)} y1={y1 - n.y * (spMuro / 2 + 3)} x2={x1 + n.x * (spMuro / 2 + 3)} y2={y1 + n.y * (spMuro / 2 + 3)} stroke={colore} strokeWidth={3} />
                       </>
                     )}
                     {ww > 16 && (
@@ -1301,7 +1352,7 @@ function EditorPiantaBase({
                   {tick(B)}
                   {lungPx > lw + 10 && (
                     <g transform={`rotate(${ang} ${M.x} ${M.y})`}>
-                      <rect x={M.x - lw / 2} y={M.y - 11} width={lw} height={22} rx={11} fill={evid ? "#e3fbee" : "#f4f6ff"} stroke={evid ? VERDE : "#aeb6d6"} strokeWidth={evid ? 2 : 1} />
+                      <rect data-quota={`${s.id}|${i}`} style={{ pointerEvents: "auto", cursor: "pointer" }} x={M.x - lw / 2} y={M.y - 11} width={lw} height={22} rx={11} fill={evid ? "#e3fbee" : "#f4f6ff"} stroke={evid ? VERDE : "#aeb6d6"} strokeWidth={evid ? 2 : 1} />
                       <text x={M.x} y={M.y + 0.5} textAnchor="middle" dominantBaseline="middle" fontSize={12.5} fontWeight={600} fill={evid ? "#0d6b45" : "#1b2140"}>
                         {testo}
                       </text>
@@ -1444,14 +1495,9 @@ function EditorPiantaBase({
 
       {menu && (
         <div className="ed-menu" role="menu">
-          <button type="button" onClick={() => apriForme(null)}>＋ Aggiungi stanza</button>
-          <button type="button" onClick={aggiungiMuretto}>▬ Aggiungi muretto (linea singola)</button>
-          <button type="button" onClick={() => { setFocus(undefined); setSezione("stanza"); setMenu(false); }}>🏠 Stanza: misure, porte, PDF</button>
           <button type="button" onClick={() => { setSezione("riepilogo"); setMenu(false); }}>📋 Riepilogo del rilievo</button>
           <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
           <button type="button" onClick={() => { setImpostazioni(true); setMenu(false); }}>⚙ Aggancio, griglia, quote, unità</button>
-          <button type="button" onClick={() => { setMenu(false); onRileva(); }}>📷 Rilievo AR di una stanza</button>
-          <button type="button" onClick={() => { setMenu(false); const vv = vistaRef.current; setTracciaDa({ punto: { x: vv.cx, y: vv.cy }, nome: "il centro dello schermo" }); setModale("traccia"); }}>✏️ Traccia con le quote</button>
         </div>
       )}
 
@@ -1499,6 +1545,17 @@ function EditorPiantaBase({
       )}
 
       {contesto && <div className="ed-ctx">{contesto}</div>}
+      {menuDx && contesto && !sezione && !modale && (
+        <div
+          className="ed-menu-dx"
+          role="menu"
+          style={{ left: Math.max(4, Math.min(menuDx.x, dim.w - 230)), top: Math.max(4, Math.min(menuDx.y, dim.h - 380)) }}
+          onClick={() => setMenuDx(null)}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {contesto}
+        </div>
+      )}
 
       {/* Zoom (utile con il mouse) e "adatta" */}
       <div className="ed-zoom">
@@ -1597,7 +1654,10 @@ function EditorPiantaBase({
             onChiudi={() => setModale(null)}
             onApplica={(e) => {
               const L = daTesto(e.lunghezza);
-              if (L > 0 && Math.abs(L - lun) > 1e-6) onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
+              if (L > 0 && Math.abs(L - lun) > 1e-6) {
+                if (puntoBloccato(s, i + 1)) setAvvisoLocale("Questo lato è verificato (o lo è un lato vicino): per cambiare la misura togli la spunta «Verificata» in Misure.");
+                else onApplica((p) => impostaLunghezzaLato(p, s.id, i, L));
+              }
               const sp = parseFloat(e.spessore.replace(",", ".")) / 100;
               if (sp > 0 && sp <= 1 && Math.abs(sp - spessoreDi(prog, idMuro)) > 1e-9) onApplica((p) => impostaSpessoreMuroIntero(p, idMuro, sp, s.id), "t:spessore");
               const al = invertiAl ? scambia(e.allineamento) : e.allineamento;
@@ -1768,6 +1828,7 @@ export default function EditorPianta(props: PropsEditor) {
   const [menuPiano, setMenuPiano] = useState(false);
   const [nomeMod, setNomeMod] = useState<string | null>(null);
   const [mostraSotto, setMostraSotto] = useState(true); // piano sotto in trasparenza
+  const [overlay, setOverlay] = useState(false); // pannello/finestra aperti nell'editor
 
   // piano mostrato: quello scelto, altrimenti quello della stanza corrente, altrimenti il primo
   const stanzaCorr = prog.stanze.find((x) => x.id === prog.corrente);
@@ -1813,13 +1874,14 @@ export default function EditorPianta(props: PropsEditor) {
 
   return (
     <>
-      <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} fantasma={fantasma} />
+      <EditorPiantaBase {...props} prog={vista} onApplica={applicaPiano} fantasma={fantasma} onOverlay={setOverlay} />
       {props.avviso && (
         <div className="ed-avviso" role="status">
           <span>{props.avviso}</span>
           <button type="button" onClick={props.onChiudiAvviso} aria-label="Chiudi">✕</button>
         </div>
       )}
+      {!overlay && (
       <div className="ed-piani">
         <button type="button" className="ed-ic" disabled={idx >= piani.length - 1} onClick={() => cambia(piani[idx + 1].id)} aria-label="Piano sopra" title="Piano sopra">
           ▲
@@ -1837,7 +1899,8 @@ export default function EditorPianta(props: PropsEditor) {
           </button>
         )}
       </div>
-      {menuPiano && (
+      )}
+      {menuPiano && !overlay && (
         <div className="ed-piani-menu">
           <strong>Piani</strong>
           {[...piani].reverse().map((q) => (
