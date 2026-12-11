@@ -140,7 +140,7 @@ export function ModaleApertura({
   const centroIni = (num(iniziale.a) + num(iniziale.larghezza) / 2) / k;
   const trattoIni = Math.max(intervalli.findIndex((t) => centroIni >= t.da - 1e-6 && centroIni <= t.a + 1e-6), 0);
   // all'apertura di un inserimento nuovo con punti preselezionati, applico subito lo stesso calcolo del cambio manuale
-  const calcolaSubito = nuova && iniziale.tipo !== "riferimento" && punti.length > 1 && punti[trattoIni + 1].pos - punti[trattoIni].pos > 1e-6;
+  const calcolaSubito = nuova && iniziale.tipo !== "riferimento" && intervalli.length > 1 && punti[trattoIni + 1].pos - punti[trattoIni].pos > 1e-6;
   const [v, setV] = useState<EsitoApertura>(() => {
     if (!calcolaSubito) return iniziale;
     const pos = punti[trattoIni].pos;
