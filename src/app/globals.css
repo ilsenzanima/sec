@@ -293,7 +293,7 @@ label.importa { flex: 1; min-width: 0; cursor: pointer; }
 .ed-ib:hover { background: var(--surf2); }
 .ed-ib:active, .ed-ib-on { background: var(--surf2); }
 .ed-ib-lab { background: var(--surf2); padding: 0 .85rem 0 .7rem; }
-.ed-ib .ed-svg { flex: 0 0 auto; }
+.ed-ico { flex: 0 0 auto; display: block; }
 .ed-ib.ed-peric { color: var(--err); }
 .ed-ib:disabled { opacity: .4; }
 .ed-ctx-wrap { position: absolute; left: .5rem; right: .5rem; top: calc(env(safe-area-inset-top) + 56px); z-index: 3; }

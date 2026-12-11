@@ -22,7 +22,7 @@ const P: Record<string, ReactElement> = {
 
 export default function Ico({ n, size = 22 }: { n: string; size?: number }) {
   return (
-    <svg className="ed-svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg className="ed-ico" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       {P[n] ?? P.punto}
     </svg>
   );
