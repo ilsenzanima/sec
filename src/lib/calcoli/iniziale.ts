@@ -1,6 +1,6 @@
 // Misure di partenza passate dall'indirizzo (es. dalla vista planimetria): solo numeri positivi, in metri.
 export type ApertureIniziali = { tipo: "porta" | "finestra"; larghezza: string; altezza: string; quota: string; quantita: string }[];
-export type MisureIniziali = { larghezza?: string; altezza?: string; lunghezza?: string; aperture?: ApertureIniziali };
+export type MisureIniziali = { larghezza?: string; altezza?: string; altezzaFine?: string; lunghezza?: string; aperture?: ApertureIniziali };
 
 const positivo = (v: string | undefined, max = 1000) => {
   const n = Number((v ?? "").replace(",", "."));
@@ -10,7 +10,7 @@ const positivo = (v: string | undefined, max = 1000) => {
 // "aperture" = "porta:0.9:2.1:0|finestra:1.2:1.2:0.9" (tipo:larghezza:altezza:davanzale), al massimo 20
 export function misureValide(m: Record<string, string | undefined>): MisureIniziali {
   const out: MisureIniziali = {};
-  for (const k of ["larghezza", "altezza", "lunghezza"] as const) {
+  for (const k of ["larghezza", "altezza", "altezzaFine", "lunghezza"] as const) {
     const v = positivo(m[k]);
     if (v) out[k] = v;
   }
