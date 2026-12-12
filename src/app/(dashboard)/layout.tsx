@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import { createClient } from "@/lib/supabase/server";
+import { nomeUtente } from "@/lib/nome-utente";
 
 // Layout di tutte le pagine protette: menu a sinistra + contenuto
 export default async function DashboardLayout({
@@ -18,7 +19,7 @@ export default async function DashboardLayout({
 
   return (
     <div className="shell">
-      <Sidebar email={user.email ?? ""} />
+      <Sidebar email={nomeUtente(user)} />
       <main className="content">{children}</main>
     </div>
   );
