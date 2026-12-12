@@ -102,7 +102,7 @@ export default function DettaglioProgetto({ id }: { id: string }) {
         {rilievi.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessuna planimetria in questo progetto.</p>}
         {rilievi.map((r) => (
           <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
-            <Link href={`/mappatura-stanza/${r.id}`} style={{ flex: 1 }}>
+            <Link href={`/progetti/${id}/planimetria/${r.id}`} style={{ flex: 1 }}>
               <strong>{r.nome}</strong>
               <br />
               <span className="muted small">{r.stanze} {r.stanze === 1 ? "stanza" : "stanze"} · aggiornato {data(r.updated_at)}</span>
