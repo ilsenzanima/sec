@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import EditorPianta, { type MisureNette, type SelEditor } from "@/components/mappatura/EditorPianta";
+import EditorPianta, { type AreaNetta, type MisureNette, type SelEditor } from "@/components/mappatura/EditorPianta";
 import { distanza, fmtMetri, impostaUnita, unitaAttuale, type Unita } from "@/lib/mappatura/geometria";
 import { altezzaBase, altezzeAngoliDi, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
 import { caricaProgetto } from "@/lib/mappatura/progetti-online";
 import { calcoliDelProgetto, eliminaCalcolo, NOME_TIPO, type CalcoloSalvato } from "@/lib/progetti";
 import { sommaVoci } from "@/lib/calcoli/resoconto";
 import CalcolatoreParete from "@/components/calcolatori/CalcolatoreParete";
+import CalcolatoreControsoffitto from "@/components/calcolatori/CalcolatoreControsoffitto";
 import { misureValide } from "@/lib/calcoli/iniziale";
 
 const nulla = () => {};
@@ -24,7 +25,10 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
   // Lavorazioni di QUESTA planimetria (salvate nel progetto) e pannello in basso
   const [lavorazioni, setLavorazioni] = useState<CalcoloSalvato[]>([]);
   const [pannello, setPannello] = useState<
-    null | { tipo: "calcolo"; misure: Record<string, string>; stanzaId: string; lato: number } | { tipo: "elenco" }
+    | null
+    | { tipo: "calcolo"; misure: Record<string, string>; stanzaId: string; lato: number }
+    | { tipo: "soffitto"; misure: Record<string, string>; stanzaId: string; nota: string }
+    | { tipo: "elenco" }
   >(null);
   const [erroreLav, setErroreLav] = useState<string | null>(null);
 
@@ -48,9 +52,36 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
 
   // Barra azioni per il muro scelto: misure del muro, altezza della stanza e porte/finestre di quel muro
   const azioniMuro = useMemo(() => {
-    function Azioni(sel: SelEditor, misure: MisureNette) {
+    function Azioni(sel: SelEditor, misure: MisureNette, areaNetta: AreaNetta) {
+      if (prog && sel?.t === "stanza") {
+        // Controsoffitto sull'area NETTA: stanza meno le fasce delle contropareti (rettangolo equivalente: stessa area, stessa larghezza)
+        const st = prog.stanze.find((s) => s.id === sel.s);
+        const netta = st ? areaNetta(st.id) : null;
+        if (!st || !netta) return null;
+        const xs = netta.poligono.map((p) => p.x);
+        const larg = Math.max(...xs) - Math.min(...xs);
+        const lung = larg > 0 ? netta.areaM2 / larg : 0;
+        const nota = `Area netta ${netta.areaM2.toFixed(2).replace(".", ",")} m² (stanza meno le contropareti), calcolata come rettangolo equivalente ${larg.toFixed(2).replace(".", ",")} × ${lung.toFixed(2).replace(".", ",")} m.`;
+        return (
+          <>
+            <span className="ed-chip">
+              <span>{st.nome.trim() || "Stanza"}</span>
+              <small>soffitto netto {netta.areaM2.toFixed(2).replace(".", ",")} m²</small>
+            </span>
+            <button
+              type="button"
+              className="ed-ib ed-ib-lab"
+              style={{ background: "var(--accento)", color: "#fff" }}
+              disabled={!(larg > 0.1 && lung > 0.1)}
+              onClick={() => setPannello({ tipo: "soffitto", misure: { progetto: progettoId, larghezza: larg.toFixed(2), lunghezza: lung.toFixed(2) }, stanzaId: st.id, nota })}
+            >
+              + Controsoffitto
+            </button>
+          </>
+        );
+      }
       if (!prog || !sel || sel.t !== "lato") {
-        return <span className="ed-chip"><span>Tocca un muro</span><small>per vedere le azioni</small></span>;
+        return <span className="ed-chip"><span>Tocca un muro o una stanza</span><small>per vedere le azioni</small></span>;
       }
       const stanza = prog.stanze.find((s) => s.id === sel.s);
       if (!stanza) return null;
@@ -144,9 +175,9 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
       </button>
     </div>
     {pannello && (
-      <div className="lav-pannello" role="dialog" aria-label={pannello.tipo === "calcolo" ? "Calcolo controparete" : "Lavorazioni"}>
+      <div className="lav-pannello" role="dialog" aria-label={pannello.tipo === "calcolo" ? "Calcolo controparete" : pannello.tipo === "soffitto" ? "Calcolo controsoffitto" : "Lavorazioni"}>
         <div className="testata">
-          <strong>{pannello.tipo === "calcolo" ? "Controparete sul muro scelto" : "Lavorazioni e resoconto"}</strong>
+          <strong>{pannello.tipo === "calcolo" ? "Controparete sul muro scelto" : pannello.tipo === "soffitto" ? "Controsoffitto della stanza" : "Lavorazioni e resoconto"}</strong>
           <button type="button" onClick={() => setPannello(null)}>Chiudi</button>
         </div>
         {erroreLav && <p className="error">{erroreLav}</p>}
@@ -164,9 +195,25 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
               },
             }}
           />
+        ) : pannello.tipo === "soffitto" ? (
+          <>
+            <p className="muted small">{pannello.nota}</p>
+            <CalcolatoreControsoffitto
+              key={`soffitto-${pannello.stanzaId}`}
+              progettoId={progettoId}
+              iniziale={misureValide(pannello.misure)}
+              incorporato={{
+                riferimento: { planimetriaId, stanzaId: pannello.stanzaId },
+                onAggiunta: () => {
+                  ricaricaLavorazioni();
+                  setPannello({ tipo: "elenco" });
+                },
+              }}
+            />
+          </>
         ) : (
           <div className="stack">
-            {lavorazioni.length === 0 && <p className="muted">Nessuna lavorazione: tocca un muro e poi «+ Controparete».</p>}
+            {lavorazioni.length === 0 && <p className="muted">Nessuna lavorazione: tocca un muro per «+ Controparete» o una stanza per «+ Controsoffitto».</p>}
             {lavorazioni.map((l) => (
               <div key={l.id} className="card stack">
                 <div className="testata">

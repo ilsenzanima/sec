@@ -36,6 +36,7 @@ import {
   puntoBloccato,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
+import { areaNettaM2, misureNetteM, trattoFacciaM, type Ingombro, type NetteMuro } from "@/lib/mappatura/ingombri";
 import EditorTraccia from "./EditorTraccia";
 import { ModaleAltezza, ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
@@ -71,7 +72,9 @@ import {
 // zoom e pan agiscono solo sul disegno, barre e pulsanti restano fissi.
 
 /** Misure nette di un muro (m): `lungM` = lunghezza lungo la faccia del muro, `internaM` = lunghezza della faccia finita verso la stanza */
-export type MisureNette = (stanzaId: string, lato: number) => { lungM: number; internaM: number; spessoreMuroM: number };
+export type MisureNette = (stanzaId: string, lato: number) => NetteMuro;
+/** Area netta di una stanza (stanza meno le fasce degli ingombri) */
+export type AreaNetta = (stanzaId: string) => { areaM2: number; perimetroM: number; poligono: Punto[] } | null;
 type Vista = { cx: number; cy: number; k: number }; // centro (mondo, m) e pixel per metro
 const K_MIN = 6;
 const K_MAX = 700;
@@ -153,7 +156,7 @@ function EditorPiantaBase({
   indietro?: string; // dove porta la freccia in alto a sinistra (il progetto da cui si è arrivati)
   // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
   // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
-  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor, misure: MisureNette) => React.ReactNode;
+  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor, misure: MisureNette, areaNetta: AreaNetta) => React.ReactNode;
     /** Ingombri da disegnare accanto a un muro (es. una controparete): spessore vero in metri, colore a scelta.
      *  `priorita` (0 = la più vecchia): agli incroci la fascia con priorità più alta arriva fino al muro, l'altra si ferma sulla sua faccia. */
     sovrapposizioni?: { id: string; stanzaId: string; lato: number; spessoreM: number; colore: string; priorita: number }[];
@@ -409,7 +412,12 @@ function EditorPiantaBase({
           }
         });
       }
-      return best;
+      if (best) return best;
+      // lontano dai muri: l'interno di una stanza (serve per il controsoffitto)
+      for (let j = stanze.length - 1; j >= 0; j--) {
+        if (dentroPoligono(q, stanze[j].ps)) return { t: "stanza", s: stanze[j].s.id };
+      }
+      return null;
     }
 
     // 1) l'angolo già selezionato (più comodo da riprendere col dito)
@@ -977,58 +985,15 @@ function EditorPiantaBase({
       varchi.set(id, lista);
     }
   }
-  // ---- Vista dei materiali: fasce degli ingombri e misure nette (in pixel, poi in metri) ----
-  type Retta = { x: number; y: number; ux: number; uy: number };
-  const incrocioRette = (A: Retta, B: Retta, ripiego: Punto): Punto => {
-    const den = A.ux * B.uy - A.uy * B.ux;
-    if (Math.abs(den) < 1e-6) return ripiego;
-    const t = ((B.x - A.x) * B.uy - (B.y - A.y) * B.ux) / den;
-    return { x: A.x + A.ux * t, y: A.y + A.uy * t };
-  };
-  // Tratto della faccia di un muro spostata di `d` pixel verso la stanza, tra i muri vicini. Se un muro vicino ha una fascia con priorità
-  // più alta di `prioMax`, il tratto si ferma sulla faccia interna di quella fascia (così l'angolo è coperto una volta sola).
-  const trattoFaccia = (stanzaId: string, lato: number, d: number, prioMax: number): [Punto, Punto] | null => {
-    const r0 = stanzeS.find((x) => x.s.id === stanzaId);
-    if (!r0) return null;
-    const { s, w, sgn } = r0;
-    const n = w.length;
-    if (n < 3 || !w[lato]) return null;
-    const mezzo = (i: number) => spPx(s.muri[i]) / 2;
-    const faccia = (i: number, dd: number): Retta => {
-      const a = w[i];
-      const b = w[(i + 1) % n];
-      const ln = distanza(a, b) || 1;
-      const ux = (b.x - a.x) / ln;
-      const uy = (b.y - a.y) / ln;
-      const nn = interno(ux, uy, sgn);
-      const sc = spostaMuro.get(s.muri[i]) ?? { x: 0, y: 0 };
-      return { x: a.x + sc.x + nn.x * dd, y: a.y + sc.y + nn.y * dd, ux, uy };
-    };
-    const extra = (i: number) =>
-      Math.max(0, ...(lettura?.sovrapposizioni ?? []).filter((o) => o.stanzaId === stanzaId && o.lato === i && o.priorita < prioMax).map((o) => Math.max(3, o.spessoreM * v.k)));
-    const prec = (lato + n - 1) % n;
-    const succ = (lato + 1) % n;
-    const mia = faccia(lato, d);
-    const lung = distanza(w[lato], w[succ]);
-    const A = incrocioRette(mia, faccia(prec, mezzo(prec) + extra(prec)), { x: mia.x, y: mia.y });
-    const B = incrocioRette(mia, faccia(succ, mezzo(succ) + extra(succ)), { x: mia.x + mia.ux * lung, y: mia.y + mia.uy * lung });
-    return [A, B];
-  };
+  // ---- Vista dei materiali: fasce degli ingombri e misure nette (geometria in metri: src/lib/mappatura/ingombri.ts, con i test) ----
+  const ingombri: Ingombro[] = (lettura?.sovrapposizioni ?? []).map((o) => ({ id: o.id, stanzaId: o.stanzaId, lato: o.lato, spessoreM: o.spessoreM, priorita: o.priorita }));
   const misureNette: MisureNette = (stanzaId, lato) => {
-    const r0 = stanzeS.find((x) => x.s.id === stanzaId);
-    const idMuro = r0?.s.muri[lato] as string;
-    const spM = r0 ? spessoreDi(prog, idMuro) : 0;
-    const d0 = r0 ? spPx(idMuro) / 2 : 0;
-    const mio = (lettura?.sovrapposizioni ?? []).filter((o) => o.stanzaId === stanzaId && o.lato === lato).sort((a, b) => a.priorita - b.priorita)[0];
-    const lungPx = (d: number, prio: number) => {
-      const t = trattoFaccia(stanzaId, lato, d, prio);
-      return t ? distanza(t[0], t[1]) / v.k : 0;
-    };
-    return {
-      spessoreMuroM: spM,
-      lungM: lungPx(d0, Infinity),
-      internaM: mio ? lungPx(d0 + Math.max(3, mio.spessoreM * v.k), mio.priorita) : lungPx(d0, Infinity),
-    };
+    const st = prog.stanze.find((x) => x.id === stanzaId);
+    return st ? misureNetteM(prog, st, lato, ingombri) : { spessoreMuroM: 0, lungM: 0, internaM: 0 };
+  };
+  const areaNetta: AreaNetta = (stanzaId) => {
+    const st = prog.stanze.find((x) => x.id === stanzaId);
+    return st ? areaNettaM2(prog, st, ingombri) : null;
   };
   const vuoto = prog.stanze.length === 0 && lineeDi(prog).length === 0;
   const spessoreSel = selValida?.t === "lato" && stanzaSel ? spessoreDi(prog, stanzaSel.muri[selValida.i]) : 0;
@@ -1494,14 +1459,17 @@ function EditorPiantaBase({
 
         {/* 3b) solo nella vista dei materiali: ingombro delle contropareti, in scala, dalla faccia interna del muro verso la stanza */}
         {lettura?.sovrapposizioni?.map((o) => {
-          const r0 = stanzeS.find((x) => x.s.id === o.stanzaId);
-          if (!r0) return null;
-          const d0 = spPx(r0.s.muri[o.lato]) / 2;
-          const d1 = d0 + Math.max(3, o.spessoreM * v.k);
-          const t0 = trattoFaccia(o.stanzaId, o.lato, d0, o.priorita);
-          const t1 = trattoFaccia(o.stanzaId, o.lato, d1, o.priorita);
+          const st = prog.stanze.find((x) => x.id === o.stanzaId);
+          if (!st) return null;
+          const d0 = spessoreDi(prog, st.muri[o.lato] as string) / 2;
+          const d1 = d0 + Math.max(3 / v.k, o.spessoreM); // almeno 3 px, per vederla anche da lontano
+          const t0 = trattoFacciaM(prog, st, o.lato, d0, o.priorita, ingombri);
+          const t1 = trattoFacciaM(prog, st, o.lato, d1, o.priorita, ingombri);
           if (!t0 || !t1) return null;
-          const pt = (p: Punto) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
+          const pt = (p: Punto) => {
+            const q = S(p);
+            return `${q.x.toFixed(2)},${q.y.toFixed(2)}`;
+          };
           return (
             <polygon
               key={`ing${o.id}`}
@@ -1834,7 +1802,7 @@ function EditorPiantaBase({
 
       {lettura && (
         <div className="ed-ctx-wrap">
-          <div className="ed-ctx">{lettura.azioni(selValida, misureNette)}</div>
+          <div className="ed-ctx">{lettura.azioni(selValida, misureNette, areaNetta)}</div>
         </div>
       )}
       {contesto && !lettura && (
