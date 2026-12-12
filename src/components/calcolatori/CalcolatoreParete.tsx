@@ -17,7 +17,11 @@ import {
 import { SezioneParete, VistaFrontaleParete } from "./Disegni";
 import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
+import AggiungiLavorazione from "./AggiungiLavorazione";
 import { Avvisi, Campo, Selettore, Spunta, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
+
+/** Uso dentro il canvas dei materiali: senza titolo, e il risultato si aggiunge alle lavorazioni della planimetria */
+export type Incorporato = { riferimento: Record<string, unknown>; onAggiunta: () => void };
 
 type AperturaTesto = { tipo: Apertura["tipo"]; larghezza: string; altezza: string; quota: string; quantita: string };
 
@@ -28,7 +32,7 @@ const FINITURE: { valore: LivelloFinitura; testo: string }[] = [
   { valore: "Q4", testo: "Q4: rasatura completa" },
 ];
 
-export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo: "parete" | "controparete"; progettoId?: string; iniziale?: MisureIniziali }) {
+export default function CalcolatoreParete({ tipo, progettoId, iniziale, incorporato }: { tipo: "parete" | "controparete"; progettoId?: string; iniziale?: MisureIniziali; incorporato?: Incorporato }) {
   const D = PARAMETRI_DEFAULT;
   const controparete = tipo === "controparete";
 
@@ -136,8 +140,8 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
 
   return (
     <>
-      <h1>{titolo}</h1>
-      <p className="muted">
+      {!incorporato && <h1>{titolo}</h1>}
+      <p className="muted" hidden={!!incorporato}>
         Inserisci altezza e larghezza: profilo e passo dei montanti vengono proposti in base all&apos;altezza, e tutto
         si può cambiare a mano.
       </p>
@@ -316,6 +320,17 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
             Altezze massime, consumi, profili, interassi e regole di posa: valori medi di manuali tecnici di posa. I valori segnati &quot;stima&quot; non sono nei manuali. Non include sagome speciali, giunti di dilatazione,
             paraspigoli e accessori.
           </p>
+          {incorporato && progettoId ? (
+            <AggiungiLavorazione
+              tipo={tipo}
+              progettoId={progettoId}
+              input={parametri}
+              voci={r.voci}
+              riepilogo={`${titolo}: ${fmt(parametri.larghezza)} × ${fmt(parametri.altezza)} m, ${fmt(r.superficieNettaMq)} mq`}
+              riferimento={incorporato.riferimento}
+              onAggiunta={incorporato.onAggiunta}
+            />
+          ) : (
           <SalvaNelProgetto
             tipo={tipo}
             progettoId={progettoId}
@@ -323,6 +338,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
             voci={r.voci}
             riepilogo={`${titolo}: ${fmt(parametri.larghezza)} × ${fmt(parametri.altezza)} m, ${fmt(r.superficieNettaMq)} mq`}
           />
+          )}
         </div>
       )}
     </>

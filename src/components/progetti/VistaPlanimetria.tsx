@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import EditorPianta, { type SelEditor } from "@/components/mappatura/EditorPianta";
 import { distanza, fmtMetri, impostaUnita, unitaAttuale, type Unita } from "@/lib/mappatura/geometria";
 import { altezzaBase, altezzeAngoliDi, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
 import { caricaProgetto } from "@/lib/mappatura/progetti-online";
+import { calcoliDelProgetto, eliminaCalcolo, NOME_TIPO, type CalcoloSalvato } from "@/lib/progetti";
+import { sommaVoci } from "@/lib/calcoli/resoconto";
+import CalcolatoreParete from "@/components/calcolatori/CalcolatoreParete";
+import { misureValide } from "@/lib/calcoli/iniziale";
 
 const nulla = () => {};
 
@@ -17,6 +21,19 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
   const [dati, setDati] = useState<{ nome: string; prog: Progetto } | null | undefined>(undefined);
   const [errore, setErrore] = useState<string | null>(null);
   const [unita, setUnita] = useState<Unita>(() => unitaAttuale());
+  // Lavorazioni di QUESTA planimetria (salvate nel progetto) e pannello in basso
+  const [lavorazioni, setLavorazioni] = useState<CalcoloSalvato[]>([]);
+  const [pannello, setPannello] = useState<
+    null | { tipo: "calcolo"; misure: Record<string, string>; stanzaId: string; lato: number } | { tipo: "elenco" }
+  >(null);
+  const [erroreLav, setErroreLav] = useState<string | null>(null);
+
+  const ricaricaLavorazioni = useCallback(() => {
+    calcoliDelProgetto(progettoId)
+      .then((l) => setLavorazioni(l.filter((c) => c.input?.riferimento?.planimetriaId === planimetriaId)))
+      .catch((e) => setErroreLav((e as Error).message));
+  }, [progettoId, planimetriaId]);
+  useEffect(ricaricaLavorazioni, [ricaricaLavorazioni]);
 
   useEffect(() => {
     caricaProgetto(planimetriaId)
@@ -56,9 +73,14 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
             <span>{stanza.nome.trim() || "Stanza"} · muro {sel.i + 1}</span>
             <small>{fmtMetri(lungh)}{altezza > 0 ? ` × ${fmtMetri(altezza)}${altezzaFine > 0 && Math.abs(altezzaFine - altezza) > 0.004 ? ` → ${fmtMetri(altezzaFine)}` : ""}` : ""}{ap.length ? ` · ${ap.length} ${ap.length === 1 ? "apertura" : "aperture"}` : ""}</small>
           </span>
-          <Link href={`/lastre/controparete?${q.toString()}`} className="ed-ib ed-ib-lab" style={{ background: "var(--accento)", color: "#fff", textDecoration: "none" }}>
+          <button
+            type="button"
+            className="ed-ib ed-ib-lab"
+            style={{ background: "var(--accento)", color: "#fff" }}
+            onClick={() => setPannello({ tipo: "calcolo", misure: Object.fromEntries(q.entries()), stanzaId: stanza.id, lato: sel.i })}
+          >
             + Controparete
-          </Link>
+          </button>
         </>
       );
     }
@@ -75,7 +97,10 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
       </>
     );
 
+  const resoconto = sommaVoci(lavorazioni.map((l) => l.risultato.voci ?? []));
+
   return (
+    <>
     <EditorPianta
       prog={prog}
       lettura={{
@@ -102,5 +127,72 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
       onCompletaLato={nulla}
       renderPannello={() => null}
     />
+    <div className="lav-barra">
+      <button type="button" onClick={() => setPannello({ tipo: "elenco" })}>
+        Lavorazioni ({lavorazioni.length})
+      </button>
+    </div>
+    {pannello && (
+      <div className="lav-pannello" role="dialog" aria-label={pannello.tipo === "calcolo" ? "Calcolo controparete" : "Lavorazioni"}>
+        <div className="testata">
+          <strong>{pannello.tipo === "calcolo" ? "Controparete sul muro scelto" : "Lavorazioni e resoconto"}</strong>
+          <button type="button" onClick={() => setPannello(null)}>Chiudi</button>
+        </div>
+        {erroreLav && <p className="error">{erroreLav}</p>}
+        {pannello.tipo === "calcolo" ? (
+          <CalcolatoreParete
+            key={`${pannello.stanzaId}-${pannello.lato}`}
+            tipo="controparete"
+            progettoId={progettoId}
+            iniziale={misureValide(pannello.misure)}
+            incorporato={{
+              riferimento: { planimetriaId, stanzaId: pannello.stanzaId, lato: pannello.lato },
+              onAggiunta: () => {
+                ricaricaLavorazioni();
+                setPannello({ tipo: "elenco" });
+              },
+            }}
+          />
+        ) : (
+          <div className="stack">
+            {lavorazioni.length === 0 && <p className="muted">Nessuna lavorazione: tocca un muro e poi «+ Controparete».</p>}
+            {lavorazioni.map((l) => (
+              <div key={l.id} className="card stack">
+                <div className="testata">
+                  <span>
+                    <strong>{l.nome}</strong>
+                    <br />
+                    <small className="muted">{NOME_TIPO[l.tipo]}</small>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => eliminaCalcolo(l.id).then(ricaricaLavorazioni).catch((e) => setErroreLav((e as Error).message))}
+                  >
+                    Elimina
+                  </button>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+                  {(l.risultato.voci ?? []).map((v, i) => (
+                    <li key={i}>{v.nome}: {v.quantita} {v.unita}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {resoconto.length > 0 && (
+              <div className="card stack">
+                <strong>Resoconto complessivo</strong>
+                <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+                  {resoconto.map((v, i) => (
+                    <li key={i}>{v.nome}: {v.quantita} {v.unita}</li>
+                  ))}
+                </ul>
+                <small className="muted">Somma delle quantità di ogni lavorazione (già arrotondate): il totale può essere un poco prudente.</small>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )}
+    </>
   );
 }

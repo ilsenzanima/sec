@@ -12,6 +12,8 @@ export type CalcoloSalvato = {
   tipo: TipoCalcolo;
   nome: string;
   created_at: string;
+  /** Per le lavorazioni del canvas: { parametri, riferimento: { planimetriaId, stanzaId, lato } } */
+  input?: { riferimento?: { planimetriaId?: string; stanzaId?: string; lato?: number } } | null;
   risultato: { riepilogo?: string; voci?: { nome: string; quantita: number; unita: string }[] };
 };
 
@@ -132,7 +134,7 @@ export async function creaRilievoNelProgetto(progettoId: string, nome: string): 
 export async function calcoliDelProgetto(id: string): Promise<CalcoloSalvato[]> {
   const { data, error } = await createClient()
     .from("calcoli_progetto")
-    .select("id, tipo, nome, created_at, risultato")
+    .select("id, tipo, nome, created_at, input, risultato")
     .eq("progetto_id", id)
     .order("created_at", { ascending: false });
   if (error) throw errore(error);

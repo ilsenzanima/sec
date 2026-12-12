@@ -162,3 +162,13 @@ test("senza altezzaFine il risultato non cambia", () => {
   const b = calcolaParete({ ...PARAMETRI_DEFAULT, altezzaFine: PARAMETRI_DEFAULT.altezza });
   assert.deepEqual(a.voci, b.voci);
 });
+
+import { sommaVoci } from "./resoconto";
+test("resoconto: somma le voci con stesso nome e unità", () => {
+  const t = sommaVoci([
+    [{ nome: "Lastre", quantita: 3, unita: "lastre" }, { nome: "Guide", quantita: 4.5, unita: "m" }],
+    [{ nome: "Lastre", quantita: 2, unita: "lastre" }, { nome: "Lana", quantita: 5, unita: "m²" }],
+  ]);
+  assert.equal(t.find((v) => v.nome === "Lastre")?.quantita, 5);
+  assert.equal(t.length, 3);
+});
