@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { progettoVuoto } from "@/lib/mappatura/progetto";
 
 export type TipoCalcolo = "parete" | "controparete" | "controsoffitto";
-export type Progetto = { id: string; nome: string; updated_at: string };
+export type Progetto = { id: string; nome: string; updated_at: string; note?: string | null };
 export type RilievoVoce = { id: string; nome: string; updated_at: string; stanze: number };
 export type CalcoloSalvato = {
   id: string;
@@ -54,8 +54,11 @@ export async function elencaContenitori(): Promise<(Progetto & { rilievi: number
   }));
 }
 
-export async function creaContenitore(nome: string): Promise<string> {
-  const { data, error } = await createClient().from("progetti").insert({ nome }).select("id").single();
+export async function creaContenitore(nome: string, note?: string): Promise<string> {
+  // "note" va inviata solo se compilata: così funziona anche prima della migrazione che aggiunge la colonna
+  const riga: { nome: string; note?: string } = { nome };
+  if (note && note.trim()) riga.note = note.trim();
+  const { data, error } = await createClient().from("progetti").insert(riga).select("id").single();
   if (error) throw errore(error);
   return data.id as string;
 }
@@ -72,9 +75,19 @@ export async function eliminaContenitore(id: string): Promise<void> {
 }
 
 export async function leggiContenitore(id: string): Promise<Progetto | null> {
-  const { data, error } = await createClient().from("progetti").select("id, nome, updated_at").eq("id", id).maybeSingle();
+  const sb = createClient();
+  const conNote = await sb.from("progetti").select("id, nome, updated_at, note").eq("id", id).maybeSingle();
+  if (!conNote.error) return conNote.data as Progetto | null;
+  // Colonna "note" non ancora creata: si legge senza
+  const { data, error } = await sb.from("progetti").select("id, nome, updated_at").eq("id", id).maybeSingle();
   if (error) throw errore(error);
   return data as Progetto | null;
+}
+
+// Elimina DEFINITIVAMENTE una planimetria (e le sue stanze)
+export async function eliminaPlanimetria(id: string): Promise<void> {
+  const { error } = await createClient().from("progetti_rilievo").delete().eq("id", id);
+  if (error) throw errore(error);
 }
 
 type RigaRilievo = { id: string; nome: string; updated_at: string; dati: unknown };

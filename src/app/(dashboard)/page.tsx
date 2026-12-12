@@ -15,13 +15,6 @@ const tools = [
     text: "Calcola quante lastre servono per pareti e controsoffitti.",
     pronto: true,
   },
-  {
-    href: "/mappatura-stanza",
-    title: "Planimetrie",
-    icona: <><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5" /><rect x="8" y="8" width="8" height="8" rx="1" /></>,
-    text: "Misura le stanze con la fotocamera, disegna la planimetria e scaricala in PDF.",
-    pronto: true,
-  },
 ];
 
 export default function HomePage() {

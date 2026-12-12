@@ -40,9 +40,8 @@ type Icona = keyof typeof icone;
 // Voci del menu: qui aggiungeremo i futuri strumenti di calcolo
 const links: { href: string; label: string; titolo: string; icona: Icona; centro?: boolean }[] = [
   { href: "/", label: "Home", titolo: "Strumenti di calcolo", icona: "home" },
-  { href: "/progetti", label: "Progetti", titolo: "Progetti", icona: "progetti" },
   { href: "/lastre", label: "Lastre", titolo: "Lastre", icona: "lastre" },
-  { href: "/mappatura-stanza", label: "Stanza", titolo: "Mappatura stanza", icona: "stanza", centro: true },
+  { href: "/progetti", label: "Progetti", titolo: "Progetti", icona: "progetti", centro: true },
   { href: "/scarica-app", label: "App", titolo: "Scarica app", icona: "app" },
 ];
 

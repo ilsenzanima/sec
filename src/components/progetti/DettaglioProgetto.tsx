@@ -9,6 +9,7 @@ import {
   calcoliDelProgetto,
   creaRilievoNelProgetto,
   eliminaCalcolo,
+  eliminaPlanimetria,
   leggiContenitore,
   rilieviDelProgetto,
   rilieviNonAssegnati,
@@ -31,6 +32,7 @@ export default function DettaglioProgetto({ id }: { id: string }) {
   const [scelto, setScelto] = useState("");
   const [aperto, setAperto] = useState<string | null>(null);
   const [occupato, setOccupato] = useState(false);
+  const [daEliminare, setDaEliminare] = useState<string | null>(null);
 
   const ricarica = useCallback(async () => {
     try {
@@ -72,6 +74,16 @@ export default function DettaglioProgetto({ id }: { id: string }) {
     }
   }
 
+  async function eliminaPlan(rid: string) {
+    try {
+      await eliminaPlanimetria(rid);
+      setDaEliminare(null);
+      await ricarica();
+    } catch (e) {
+      setErrore((e as Error).message);
+    }
+  }
+
   async function togliCalcolo(cid: string) {
     try {
       await eliminaCalcolo(cid);
@@ -94,25 +106,49 @@ export default function DettaglioProgetto({ id }: { id: string }) {
   return (
     <>
       <p className="small" style={{ margin: 0 }}><Link href="/progetti">← Tutti i progetti</Link></p>
-      <h1>{progetto.nome}</h1>
+      <div className="testata">
+        <div>
+          <h1>{progetto.nome}</h1>
+          {progetto.note && <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{progetto.note}</p>}
+        </div>
+        <button type="button" disabled={occupato} onClick={nuovoRilievo}>Nuova planimetria</button>
+      </div>
       {errore && <p className="error" style={{ marginBottom: "1rem" }}>{errore}</p>}
 
-      <div className="card stack">
-        <h2>Planimetrie</h2>
-        {rilievi.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessuna planimetria in questo progetto.</p>}
+      <h2 style={{ margin: ".5rem 0" }}>Planimetrie</h2>
+      <div className="stack">
+        {rilievi.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessuna planimetria in questo progetto: premi «Nuova planimetria».</p>}
         {rilievi.map((r) => (
-          <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
-            <Link href={`/progetti/${id}/planimetria/${r.id}`} style={{ flex: 1 }}>
+          <div key={r.id} className="card stack">
+            <div>
               <strong>{r.nome}</strong>
               <br />
-              <span className="muted small">{r.stanze} {r.stanze === 1 ? "stanza" : "stanze"} · aggiornato {data(r.updated_at)}</span>
-            </Link>
-            <button type="button" className="secondary piccolo" onClick={() => sposta(r.id, null)}>Togli dal progetto</button>
+              <span className="muted small">{r.stanze} {r.stanze === 1 ? "stanza" : "stanze"} · aggiornata {data(r.updated_at)}</span>
+            </div>
+            <div className="riga-lato">
+              <Link href={`/progetti/${id}/planimetria/${r.id}`} className="piccolo" style={{ padding: ".6rem .75rem", borderRadius: 12, background: "var(--accento)", color: "#fff", fontSize: ".85rem" }}>
+                Calcolo materiali
+              </Link>
+              <Link href={`/mappatura-stanza/${r.id}`} className="piccolo" style={{ padding: ".6rem .75rem", borderRadius: 12, background: "var(--surf2)", fontSize: ".85rem" }}>
+                Modifica
+              </Link>
+              {daEliminare === r.id ? (
+                <>
+                  <button type="button" className="piccolo" onClick={() => eliminaPlan(r.id)}>Sì, elimina</button>
+                  <button type="button" className="secondary piccolo" onClick={() => setDaEliminare(null)}>No</button>
+                </>
+              ) : (
+                <button type="button" className="secondary piccolo" onClick={() => setDaEliminare(r.id)}>Elimina</button>
+              )}
+              <button type="button" className="secondary piccolo" onClick={() => sposta(r.id, null)}>Togli dal progetto</button>
+            </div>
+            {daEliminare === r.id && (
+              <p className="error small" style={{ margin: 0 }}>Eliminare «{r.nome}» con tutte le sue stanze? Non si può annullare.</p>
+            )}
           </div>
         ))}
-        <button type="button" disabled={occupato} onClick={nuovoRilievo}>Nuova planimetria in questo progetto</button>
         {liberi.length > 0 && (
-          <div className="riga-lato">
+          <div className="card riga-lato">
             <label>
               Aggiungi una planimetria già salvata
               <select value={scelto} onChange={(e) => setScelto(e.target.value)}>
@@ -129,7 +165,7 @@ export default function DettaglioProgetto({ id }: { id: string }) {
 
       <div className="card stack" style={{ marginTop: "1rem" }}>
         <h2>Calcoli</h2>
-        {calcoli.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessun calcolo salvato. Fai un calcolo e salvalo in questo progetto.</p>}
+        {calcoli.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessun calcolo salvato. Apri «Calcolo materiali» su una planimetria e salva il risultato qui.</p>}
         {calcoli.map((c) => (
           <div key={c.id} className="stack">
             <div className="riga-lato" style={{ alignItems: "center" }}>
@@ -152,13 +188,6 @@ export default function DettaglioProgetto({ id }: { id: string }) {
             )}
           </div>
         ))}
-        <div className="riga-lato">
-          {(["parete", "controparete", "controsoffitto"] as const).map((t) => (
-            <Link key={t} href={`/lastre/${t}?progetto=${id}`} className="secondary" style={{ padding: ".6rem .75rem", borderRadius: 12, background: "var(--surf2)" }}>
-              + {NOME_TIPO[t]}
-            </Link>
-          ))}
-        </div>
       </div>
     </>
   );

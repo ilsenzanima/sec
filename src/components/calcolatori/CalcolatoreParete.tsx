@@ -58,7 +58,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
   const [lana, setLana] = useState(true);
   const [detrai, setDetrai] = useState(true);
   const [lastra, setLastra] = useState("0");
-  const [aperture, setAperture] = useState<AperturaTesto[]>([]);
+  const [aperture, setAperture] = useState<AperturaTesto[]>(iniziale?.aperture ?? []);
 
   const scegliLastra = (indice: string) => {
     setLastra(indice);
