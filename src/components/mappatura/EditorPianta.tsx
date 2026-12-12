@@ -1441,20 +1441,45 @@ function EditorPiantaBase({
           const r0 = stanzeS.find((x) => x.s.id === o.stanzaId);
           if (!r0) return null;
           const { s, w, sgn } = r0;
+          const nPt = w.length;
           const q = w[o.lato];
-          const r = w[(o.lato + 1) % w.length];
+          const r = w[(o.lato + 1) % nPt];
           if (!q || !r) return null;
-          const ln = distanza(q, r) || 1;
-          const nn = interno((r.x - q.x) / ln, (r.y - q.y) / ln, sgn);
-          const idMuro = s.muri[o.lato];
-          const sc = spostaMuro.get(idMuro) ?? { x: 0, y: 0 };
-          const d0 = spPx(idMuro) / 2;
+          // retta della faccia interna di un muro (spostata di `d` pixel verso la stanza): punto + direzione
+          const faccia = (i: number, d: number) => {
+            const a = w[i];
+            const b2 = w[(i + 1) % nPt];
+            const ln = distanza(a, b2) || 1;
+            const ux = (b2.x - a.x) / ln;
+            const uy = (b2.y - a.y) / ln;
+            const nn = interno(ux, uy, sgn);
+            const sc = spostaMuro.get(s.muri[i]) ?? { x: 0, y: 0 };
+            return { x: a.x + sc.x + nn.x * d, y: a.y + sc.y + nn.y * d, ux, uy };
+          };
+          // intersezione di due rette; se sono parallele si tiene il punto di partenza
+          const incrocio = (A: { x: number; y: number; ux: number; uy: number }, B: { x: number; y: number; ux: number; uy: number }, ripiego: Punto): Punto => {
+            const den = A.ux * B.uy - A.uy * B.ux;
+            if (Math.abs(den) < 1e-6) return ripiego;
+            const t = ((B.x - A.x) * B.uy - (B.y - A.y) * B.ux) / den;
+            return { x: A.x + A.ux * t, y: A.y + A.uy * t };
+          };
+          const prec = (o.lato + nPt - 1) % nPt;
+          const succ = (o.lato + 1) % nPt;
+          const mezzo = (i: number) => spPx(s.muri[i]) / 2;
+          const d0 = mezzo(o.lato);
           const d1 = d0 + Math.max(3, o.spessoreM * v.k);
-          const P = (p: Punto, d: number) => `${(p.x + sc.x + nn.x * d).toFixed(2)},${(p.y + sc.y + nn.y * d).toFixed(2)}`;
+          // i due lati lunghi della fascia si fermano sulla faccia interna dei muri vicini (angoli retti o no)
+          const estremi = (d: number): [Punto, Punto] => {
+            const mia = faccia(o.lato, d);
+            return [incrocio(mia, faccia(prec, mezzo(prec)), { x: mia.x, y: mia.y }), incrocio(mia, faccia(succ, mezzo(succ)), { x: mia.x + mia.ux * distanza(q, r), y: mia.y + mia.uy * distanza(q, r) })];
+          };
+          const [a0, b0] = estremi(d0);
+          const [a1, b1] = estremi(d1);
+          const pt = (p: Punto) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
           return (
             <polygon
               key={`ing${o.id}`}
-              points={`${P(q, d0)} ${P(r, d0)} ${P(r, d1)} ${P(q, d1)}`}
+              points={`${pt(a0)} ${pt(b0)} ${pt(b1)} ${pt(a1)}`}
               fill={o.colore}
               fillOpacity={0.55}
               stroke={o.colore}
