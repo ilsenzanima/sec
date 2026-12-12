@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MisuraAR from "./MisuraAR";
 import CorreggiPiantina from "./CorreggiPiantina";
@@ -340,6 +341,9 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   const timerChiave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [conteggi, setConteggi] = useState({ u: 0, r: 0 });
   const [nomeProg, setNomeProg] = useState("");
+  const router = useRouter();
+  const [padre, setPadre] = useState<string | null>(null); // progetto che contiene questa planimetria
+  const indietro = padre ? `/progetti/${padre}` : "/progetti";
   const [caricato, setCaricato] = useState(false);
   const [errCarica, setErrCarica] = useState<string | null>(null);
   const [statoSalv, setStatoSalv] = useState<StatoSalv>("salvato");
@@ -461,6 +465,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       versioneServer.current = c.updated_at;
       modificato.current = false;
       setNomeProg(c.nome);
+      setPadre(c.progetto_id);
       impostaProg(c.dati, true);
       setStatoSalv("salvato");
       setErrCarica(null);
@@ -530,6 +535,26 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
       window.removeEventListener("focus", alRitorno);
     };
   }, [progettoId, caricato, impostaProg]);
+
+  // Freccia «indietro»: prima si salva l'ultima modifica (il salvataggio parte dopo 0,8 s dal tocco), poi si torna al progetto
+  async function tornaIndietro() {
+    for (let i = 0; i < 20 && inSalvataggio.current; i++) await new Promise((r) => setTimeout(r, 100));
+    if (modificato.current) {
+      try {
+        const r = await salvaDati(progettoId, progRef.current, versioneServer.current);
+        if (r.stato !== "ok") {
+          setStatoSalv("conflitto");
+          return; // modificata da un altro dispositivo: si resta qui per non perdere nulla
+        }
+        versioneServer.current = r.updated_at;
+        modificato.current = false;
+      } catch {
+        setStatoSalv("errore");
+        return;
+      }
+    }
+    router.push(indietro);
+  }
 
   async function cambiaNome(n: string) {
     setNomeProg(n);
@@ -727,11 +752,13 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   return (
     <>
       <p className="small" style={{ margin: 0 }}>
-        <Link href="/mappatura-stanza">← Tutte le planimetrie</Link>
+        <Link href={indietro} onClick={(e) => { e.preventDefault(); void tornaIndietro(); }}>← Torna al progetto</Link>
       </p>
       {errCarica && <p className="error">{errCarica}</p>}
       {caricato && editor && (
         <EditorPianta
+          indietro={indietro}
+          onIndietro={() => void tornaIndietro()}
           prog={prog}
           onApplica={applica}
           onInizio={rompiGruppo}

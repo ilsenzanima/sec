@@ -245,6 +245,49 @@ export function ModaleApertura({
   );
 }
 
+// Altezza (della stanza intera o di un solo angolo): un numero e basta
+export function ModaleAltezza({
+  titolo,
+  nota,
+  valore,
+  unita,
+  onSalva,
+  onPerAngolo,
+  onChiudi,
+}: {
+  titolo: string;
+  nota?: string;
+  valore: number; // m
+  unita: string;
+  onSalva: (m: number) => void;
+  onPerAngolo?: () => void; // scorciatoia alla finestra della stanza (un'altezza per angolo)
+  onChiudi: () => void;
+}) {
+  const k = unita === "cm" ? 100 : 1;
+  const [t, setT] = useState(String(Math.round(valore * k * 100) / 100).replace(".", ","));
+  const m = parseFloat(t.replace(",", ".")) / k;
+  const ok = m > 0 && m < 20;
+  return (
+    <Scheda
+      titolo={titolo}
+      icona="↕"
+      onChiudi={onChiudi}
+      azioni={
+        <>
+          <button type="button" className="ed-b" onClick={onChiudi}>Annulla</button>
+          <button type="button" className="ed-b ed-ok" disabled={!ok} onClick={() => { onSalva(m); onChiudi(); }}>Fatto</button>
+        </>
+      }
+    >
+      <Numero etichetta="Altezza" valore={t} suffisso={unita} onCambia={setT} />
+      {nota && <p className="ed-nota">{nota}</p>}
+      {onPerAngolo && (
+        <button type="button" className="ed-b" onClick={onPerAngolo}>Soffitto inclinato: un'altezza per angolo…</button>
+      )}
+    </Scheda>
+  );
+}
+
 // Stanza: nome, rotazione e altezza delle pareti (una per tutta la stanza o una per angolo)
 export function ModaleStanza({
   nome,
@@ -309,7 +352,7 @@ export function ModaleStanza({
           <button
             type="button"
             className={perAngolo ? "on" : ""}
-            onClick={() => onAltezza(altezza, altezzeAngoli ?? Array.from({ length: nAngoli }, () => altezza ?? 2.7))}
+            onClick={() => onAltezza(altezza, altezzeAngoli ?? Array.from({ length: nAngoli }, () => altezza ?? 2.5))}
           >
             Per angolo
           </button>

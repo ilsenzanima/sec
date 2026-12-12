@@ -64,6 +64,25 @@ export function progettoVuoto(): Progetto {
   return { versione: 2, stanze: [], muri: [], corrente: null };
 }
 
+// Altezza delle pareti: 2,50 m di partenza per ogni stanza nuova (modificabile). Le stanze salvate senza altezza contano 2,50 m.
+export const ALTEZZA_DEFAULT = 2.5;
+export const altezzaBase = (s: Pick<Stanza, "altezza" | "altezzeAngoli" | "punti">): number => s.altezza ?? ALTEZZA_DEFAULT;
+
+// Altezza in ogni angolo (stesso indice di "punti"): quella per angolo se c'è, altrimenti la stessa dappertutto
+export function altezzeAngoliDi(s: Pick<Stanza, "altezza" | "altezzeAngoli" | "punti">): number[] {
+  const n = s.punti.length;
+  return s.altezzeAngoli && s.altezzeAngoli.length === n ? s.altezzeAngoli : Array.from({ length: n }, () => altezzaBase(s));
+}
+
+// Dà un'altezza a UN angolo (soffitto inclinato). Se alla fine tutte le altezze sono uguali torna a un'altezza sola.
+export function impostaAltezzaAngolo(s: Stanza, i: number, h: number): Stanza {
+  const angoli = altezzeAngoliDi(s).map((x, j) => (j === i ? h : x));
+  const { altezza: _a, altezzeAngoli: _b, ...resto } = s;
+  void _a;
+  void _b;
+  return angoli.every((x) => Math.abs(x - angoli[0]) < 1e-6) ? { ...resto, altezza: angoli[0] } : { ...resto, altezza: altezzaBase(s), altezzeAngoli: angoli };
+}
+
 // Crea una stanza dalla forma rilevata: all'inizio tutte le misure sono "abbozzate"
 export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: number[] = [], aperture: Apertura[] = []): Stanza {
   const copia = punti.map((p) => ({ x: p.x, y: p.y }));
@@ -80,6 +99,7 @@ export function creaStanza(nome: string, punti: Punto[], metodo: string, dubbi: 
     origine: { x: 0, y: 0 },
     rotazione: rotazioneIniziale(copia),
     muri: [],
+    altezza: ALTEZZA_DEFAULT,
   };
 }
 

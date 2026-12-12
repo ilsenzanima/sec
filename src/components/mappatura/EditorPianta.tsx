@@ -17,6 +17,9 @@ import {
 } from "@/lib/mappatura/aggancio";
 import {
   allineamentoDi,
+  altezzaBase,
+  altezzeAngoliDi,
+  impostaAltezzaAngolo,
   dividiLatoProg,
   impostaAllineamento,
   impostaSpessoreMuroIntero,
@@ -34,7 +37,7 @@ import {
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
 import EditorTraccia from "./EditorTraccia";
-import { ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
+import { ModaleAltezza, ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
   aggiungiApertura,
   aggiungiForma,
@@ -141,7 +144,11 @@ function EditorPiantaBase({
   fantasma,
   onOverlay,
   lettura,
+  indietro,
+  onIndietro,
 }: {
+  onIndietro?: () => void; // se c'è, la freccia lo chiama (salva e poi torna) invece di cambiare pagina subito
+  indietro?: string; // dove porta la freccia in alto a sinistra (il progetto da cui si è arrivati)
   // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
   // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
   lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode };
@@ -180,7 +187,7 @@ function EditorPiantaBase({
 
   const [sel, setSelState] = useState<Sel>(null);
   const selRef = useRef<Sel>(null);
-  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto" | "traccia">(null);
+  const [modale, setModale] = useState<null | "linea" | "apertura" | "stanza" | "forme" | "muretto" | "traccia" | "altezza" | "altezzaAngolo">(null);
   const [formeAttacca, setFormeAttacca] = useState<{ stanza: string; lato: number } | null>(null);
   const [tracciaDa, setTracciaDa] = useState<{ punto: Punto; nome: string } | null>(null); // partenza del tracciamento a mano
   const [avvisoLocale, setAvvisoLocale] = useState<string | null>(null);
@@ -638,6 +645,16 @@ function EditorPiantaBase({
     setMenuDx(null);
     // clic su una pillola con la quota: si apre la finestra del muro per correggere la misura
     const pillola = (e.target as Element).closest?.("[data-quota]")?.getAttribute("data-quota");
+    // clic su «H=…» sotto i metri quadri: si cambia l'altezza della stanza
+    const stanzaH = (e.target as Element).closest?.("[data-altezza]")?.getAttribute("data-altezza");
+    if (stanzaH && ptrs.current.size === 0 && !lettura) {
+      setImpostazioni(false);
+      setMenu(false);
+      setSel({ t: "stanza", s: stanzaH });
+      onSeleziona(stanzaH);
+      setModale("altezza");
+      return;
+    }
     if (pillola && ptrs.current.size === 0 && !lettura) {
       const [sid, ii] = pillola.split("|");
       setImpostazioni(false);
@@ -1010,6 +1027,7 @@ function EditorPiantaBase({
         ),
         voci: [
           { n: "modifica", nome: "Modifica", lab: true, onClick: () => setModale("stanza") },
+          { n: "misure", nome: "Altezza", onClick: () => setModale("altezza") },
           { n: "misure", nome: "Misure", onClick: () => { setFocus("misure"); setSezione("stanza"); } },
           { n: "porta", nome: "Porte e finestre", onClick: () => { setFocus("aperture"); setSezione("stanza"); } },
           { n: s.bloccata ? "sblocca" : "blocca", nome: s.bloccata ? "Sblocca" : "Blocca", onClick: () => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === s.id ? { ...r, bloccata: !r.bloccata || undefined } : r)) })) },
@@ -1023,10 +1041,11 @@ function EditorPiantaBase({
         chip: (
           <span className="ed-chip">
             Angolo {selValida.i + 1}{puntoBloccato(s, selValida.i) ? " 🔒" : ""}
-            <small>{puntoBloccato(s, selValida.i) ? "lato verificato" : "trascinalo"}</small>
+            <small>{puntoBloccato(s, selValida.i) ? "lato verificato" : "trascinalo"} · H {fmtMetri(altezzeAngoliDi(s)[selValida.i])}</small>
           </span>
         ),
         voci: [
+          { n: "misure", nome: "Altezza", lab: true, onClick: () => setModale("altezzaAngolo") },
           { n: "traccia", nome: "Traccia", lab: true, onClick: () => { const pt = puntiMondo(s)[selValida.i]; if (pt) { setTracciaDa({ punto: pt, nome: `l'angolo ${selValida.i + 1}` }); setModale("traccia"); } } },
           { n: "elimina", nome: "Elimina angolo", peric: true, dis: s.punti.length <= 3 || puntoBloccato(s, selValida.i), onClick: elimina },
         ],
@@ -1434,6 +1453,32 @@ function EditorPiantaBase({
                 <text x={centro.x} y={centro.y + 12} textAnchor="middle" dominantBaseline="middle" fontSize={17} fontWeight={600} fill="#e9ecfa">
                   {fmtMq(area(s.punti))}
                 </text>
+                {/* altezza delle pareti: si tocca per cambiarla (come le quote dei muri) */}
+                <text
+                  x={centro.x}
+                  y={centro.y + 32}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={13}
+                  fontWeight={600}
+                  fill="#8fd4ff"
+                  data-altezza={s.id}
+                  style={{ pointerEvents: lettura ? "none" : "auto", cursor: lettura ? undefined : "pointer" }}
+                >
+                  {(() => {
+                    const hh = altezzeAngoliDi(s);
+                    const mn = Math.min(...hh);
+                    const mx = Math.max(...hh);
+                    return Math.abs(mx - mn) < 1e-6 ? `H=${fmtMetri(mn)}` : `H=${fmtMetri(mn)} – ${fmtMetri(mx)}`;
+                  })()}
+                  {lettura ? "" : " ✎"}
+                </text>
+                {/* altezza di ogni angolo, quando il soffitto non è uniforme (stanza scelta) */}
+                {sel_ && s.altezzeAngoli && s.altezzeAngoli.length === w.length && w.map((q, i) => (
+                  <text key={`ha${i}`} x={q.x + (centro.x - q.x) * 0.18} y={q.y + (centro.y - q.y) * 0.18} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#ffd479">
+                    {fmtMetri(s.altezzeAngoli![i])}
+                  </text>
+                ))}
               </>
             )}
             {soloNumero && (
@@ -1622,7 +1667,7 @@ function EditorPiantaBase({
         </div>
       ) : (
       <div className="ed-top">
-        <Link href="/mappatura-stanza" className="ed-ic" aria-label="Tutti i progetti" title="Tutti i progetti">
+        <Link href={indietro ?? "/progetti"} onClick={onIndietro ? (e) => { e.preventDefault(); onIndietro(); } : undefined} className="ed-ic" aria-label="Torna al progetto" title="Torna al progetto">
           ←
         </Link>
         <button type="button" className="ed-ic" onClick={annulla} disabled={!puoAnnullare} aria-label="Annulla" title="Annulla">
@@ -1926,12 +1971,44 @@ function EditorPiantaBase({
           }}
         />
       )}
+      {modale === "altezza" && selValida && stanzaSel && (
+        <ModaleAltezza
+          titolo={`Altezza di ${stanzaSel.nome.trim() || "questa stanza"}`}
+          nota="Vale per tutte le pareti della stanza (2,50 m se non cambi nulla)."
+          valore={altezzaBase(stanzaSel)}
+          unita={unita}
+          onSalva={(h) =>
+            onApplica((p) => ({
+              ...p,
+              stanze: p.stanze.map((r) => {
+                if (r.id !== stanzaSel.id) return r;
+                const { altezza: _a, altezzeAngoli: _b, ...resto } = r;
+                void _a;
+                void _b;
+                return { ...resto, altezza: h };
+              }),
+            }), "t:altezza")
+          }
+          onPerAngolo={() => setModale("stanza")}
+          onChiudi={() => setModale(null)}
+        />
+      )}
+      {modale === "altezzaAngolo" && selValida?.t === "punto" && stanzaSel && (
+        <ModaleAltezza
+          titolo={`Altezza all'angolo ${selValida.i + 1}`}
+          nota="Se gli angoli hanno altezze diverse il soffitto è inclinato: tra due angoli la parete sale o scende in linea retta."
+          valore={altezzeAngoliDi(stanzaSel)[selValida.i]}
+          unita={unita}
+          onSalva={(h) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? impostaAltezzaAngolo(r, selValida.i, h) : r)) }), "t:altezza")}
+          onChiudi={() => setModale(null)}
+        />
+      )}
       {modale === "stanza" && selValida && stanzaSel && (
         <ModaleStanza
           nome={stanzaSel.nome}
           onNome={(nome) => onApplica((p) => ({ ...p, stanze: p.stanze.map((r) => (r.id === stanzaSel.id ? { ...r, nome } : r)) }), "t:nome")}
           onRuota={(g) => stanzaSel.bloccata ? undefined : onApplica((p) => (Math.abs(g) === 90 ? normalizzaMuri(ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)) : ruotaStanza(p, stanzaSel.id, (g * Math.PI) / 180)), Math.abs(g) === 90 ? undefined : "ruota")}
-          altezza={stanzaSel.altezza}
+          altezza={altezzaBase(stanzaSel)}
           altezzeAngoli={stanzaSel.altezzeAngoli && stanzaSel.altezzeAngoli.length === stanzaSel.punti.length ? stanzaSel.altezzeAngoli : undefined}
           nAngoli={stanzaSel.punti.length}
           unita={unita}
