@@ -12,14 +12,15 @@ import {
   type SistemaControsoffitto,
 } from "@/lib/calcoli";
 import { PiantaControsoffitto, SezioneControsoffitto } from "./Disegni";
+import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
 import { Avvisi, Campo, Selettore, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
-export default function CalcolatoreControsoffitto({ progettoId }: { progettoId?: string }) {
+export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { progettoId?: string; iniziale?: MisureIniziali }) {
   const D = PARAMETRI_CONTROSOFFITTO_DEFAULT;
   const [t, setT] = useState({
-    larghezza: aTesto(D.larghezza),
-    lunghezza: aTesto(D.lunghezza),
+    larghezza: iniziale?.larghezza ?? aTesto(D.larghezza),
+    lunghezza: iniziale?.lunghezza ?? aTesto(D.lunghezza),
     strati: String(D.stratiLastre),
     spessoreLastra: aTesto(D.spessoreLastraMm),
     superficieLastra: aTesto(D.superficieLastraMq),

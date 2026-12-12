@@ -15,6 +15,7 @@ import {
   type Sezione,
 } from "@/lib/calcoli";
 import { SezioneParete, VistaFrontaleParete } from "./Disegni";
+import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
 import { Avvisi, Campo, Selettore, Spunta, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
@@ -27,13 +28,13 @@ const FINITURE: { valore: LivelloFinitura; testo: string }[] = [
   { valore: "Q4", testo: "Q4: rasatura completa" },
 ];
 
-export default function CalcolatoreParete({ tipo, progettoId }: { tipo: "parete" | "controparete"; progettoId?: string }) {
+export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo: "parete" | "controparete"; progettoId?: string; iniziale?: MisureIniziali }) {
   const D = PARAMETRI_DEFAULT;
   const controparete = tipo === "controparete";
 
   const [t, setT] = useState({
-    altezza: aTesto(D.altezza),
-    larghezza: aTesto(D.larghezza),
+    altezza: iniziale?.altezza ?? aTesto(D.altezza),
+    larghezza: iniziale?.larghezza ?? aTesto(D.larghezza),
     passo: "",
     spessoreLastra: aTesto(D.spessoreLastraMm),
     superficieLastra: aTesto(D.superficieLastraMq),
