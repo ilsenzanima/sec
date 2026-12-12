@@ -71,14 +71,14 @@ type Vista = { cx: number; cy: number; k: number }; // centro (mondo, m) e pixel
 const K_MIN = 6;
 const K_MAX = 700;
 
-type Sel =
+export type SelEditor =
   | { t: "stanza"; s: string }
   | { t: "punto"; s: string; i: number }
   | { t: "lato"; s: string; i: number }
   | { t: "apertura"; s: string; id: number }
-  | { t: "linea"; s: string; p?: "a" | "b" } // muretto: s = id della linea; p = estremo scelto
+  | { t: "linea"; s: string; p?: "a" | "b" }
   | null;
-
+type Sel = SelEditor;
 type Modifica =
   | { k: "stanza"; id: string; p0: Punto; origine0: Punto; vertici0: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
   | { k: "punto"; id: string; i: number; p0: Punto; v0: Punto; dirs: Punto[]; fissiP: Punto[]; fissiL: Lato[] }
@@ -140,7 +140,11 @@ function EditorPiantaBase({
   onVaiFatto,
   fantasma,
   onOverlay,
+  lettura,
 }: {
+  // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
+  // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
+  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode };
   onOverlay?: (aperto: boolean) => void; // c'è un pannello o una finestra aperta: il selettore del piano si nasconde
   fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
   prog: Progetto;
@@ -634,7 +638,7 @@ function EditorPiantaBase({
     setMenuDx(null);
     // clic su una pillola con la quota: si apre la finestra del muro per correggere la misura
     const pillola = (e.target as Element).closest?.("[data-quota]")?.getAttribute("data-quota");
-    if (pillola && ptrs.current.size === 0) {
+    if (pillola && ptrs.current.size === 0 && !lettura) {
       const [sid, ii] = pillola.split("|");
       setImpostazioni(false);
       setMenu(false);
@@ -659,7 +663,7 @@ function EditorPiantaBase({
       gesto.current = { tipo: "pinch", d0: Math.max(distanza(a, b), 1), k0: vistaRef.current.k, w0: toW(mid.x, mid.y) };
       return;
     }
-    gesto.current = { tipo: "attesa", pid: e.pointerId, x0: p.x, y0: p.y, target: colpisci(p.x, p.y) };
+    gesto.current = { tipo: "attesa", pid: e.pointerId, x0: p.x, y0: p.y, target: colpisci(p.x, p.y, !!lettura) };
   }
 
   function muovi(e: React.PointerEvent) {
@@ -680,7 +684,7 @@ function EditorPiantaBase({
       const s = selRef.current;
       const uguale = !!t && !!s && JSON.stringify(t) === JSON.stringify(s);
       if (uguale) {
-        const m = avviaModifica(t!, p.x, p.y);
+        const m = lettura ? null : avviaModifica(t!, p.x, p.y);
         if (m) {
           gesto.current = { tipo: "modifica", pid: e.pointerId, m };
           return;
@@ -725,7 +729,7 @@ function EditorPiantaBase({
       if (e.key === "Escape") {
         setMenuDx(null);
         setSel(null);
-      } else if (e.key === "Delete" || e.key === "Backspace") {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && !lettura) {
         elimina();
       }
     }
@@ -1121,6 +1125,7 @@ function EditorPiantaBase({
   // Desktop: il tasto destro sul disegno apre, sotto il cursore, le stesse azioni della barra in alto
   function menuTastoDestro(e: React.MouseEvent) {
     e.preventDefault();
+    if (lettura) return;
     if (!window.matchMedia("(pointer: fine)").matches) return; // sul telefono il tocco lungo non fa nulla
     if ((e.target as HTMLElement).closest(".ed-ctx, .ed-altro, .ed-top, .ed-pannello, .ed-modale, .ed-menu, .ed-menu-dx")) return;
     if (bloccoRef.current || sezione) return;
@@ -1459,7 +1464,7 @@ function EditorPiantaBase({
               const A = { x: q.x + nn.x * off, y: q.y + nn.y * off };
               const B = { x: r.x + nn.x * off, y: r.y + nn.y * off };
               const M = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
-              const testo = `${fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]))}${evid ? " ✎" : ""}`;
+              const testo = `${fmtMetri(distanza(s.punti[i], s.punti[(i + 1) % s.punti.length]))}${evid && !lettura ? " ✎" : ""}`;
               const lw = testo.length * 7.2 + 16;
               let ang = (Math.atan2(r.y - q.y, r.x - q.x) * 180) / Math.PI;
               if (ang > 90 || ang <= -90) ang += 180;
@@ -1595,12 +1600,27 @@ function EditorPiantaBase({
 
       {vuoto && (
         <div className="ed-vuoto">
-          <strong>Progetto vuoto</strong>
-          <span>Tocca «＋ Stanza» per iniziare: una forma di partenza oppure il rilievo con la fotocamera.</span>
+          <strong>Planimetria vuota</strong>
+          <span>{lettura ? "Non ci sono ancora stanze: aggiungile con «Modifica rilievo»." : "Tocca «＋ Stanza» per iniziare: una forma di partenza oppure il rilievo con la fotocamera."}</span>
         </div>
       )}
 
       {/* Barra in alto: sempre visibile, con Annulla e Ripeti */}
+      {lettura ? (
+        <div className="ed-top">
+          <Link href={lettura.indietro} className="ed-ic" aria-label="Torna al progetto" title="Torna al progetto">
+            ←
+          </Link>
+          <span className="ed-titolo-lettura">{lettura.titolo}</span>
+          <span style={{ flex: 1 }} />
+          <button type="button" className="ed-ic" onClick={() => setImpostazioni((x) => !x)} aria-label="Quote e unità" title="Quote e unità">
+            ⚙
+          </button>
+          <Link href={lettura.modifica} className="ed-ib ed-ib-lab" title="Correggi le misure nell'editor">
+            Modifica rilievo
+          </Link>
+        </div>
+      ) : (
       <div className="ed-top">
         <Link href="/mappatura-stanza" className="ed-ic" aria-label="Tutti i progetti" title="Tutti i progetti">
           ←
@@ -1619,8 +1639,9 @@ function EditorPiantaBase({
           ☰
         </button>
       </div>
+      )}
 
-      {menu && (
+      {menu && !lettura && (
         <div className="ed-menu" role="menu">
           <button type="button" onClick={() => { setSezione("riepilogo"); setMenu(false); }}>📋 Riepilogo del rilievo</button>
           <button type="button" onClick={() => { setSezione("salvataggio"); setMenu(false); }}>💾 Salvataggio, esporta, importa</button>
@@ -1671,7 +1692,12 @@ function EditorPiantaBase({
         </div>
       )}
 
-      {contesto && (
+      {lettura && (
+        <div className="ed-ctx-wrap">
+          <div className="ed-ctx">{lettura.azioni(selValida)}</div>
+        </div>
+      )}
+      {contesto && !lettura && (
         <div className="ed-ctx-wrap">
           <div className="ed-ctx">{BarraVoci({ c: contesto })}</div>
           {altroAperto && vociAltre.length > 0 && (
@@ -1710,9 +1736,11 @@ function EditorPiantaBase({
           ⌖
         </button>
       </div>
-      <button type="button" className="ed-fab" onClick={() => apriForme(null)}>
-        ＋ Stanza
-      </button>
+      {!lettura && (
+        <button type="button" className="ed-fab" onClick={() => apriForme(null)}>
+          ＋ Stanza
+        </button>
+      )}
 
       {/* Finestre di dialogo */}
       {modale === "traccia" && tracciaDa && (
@@ -2001,7 +2029,7 @@ export default function EditorPianta(props: PropsEditor) {
   );
 
   // una stanza nata altrove (per esempio dal rilievo AR) entra nel piano che si sta guardando
-  const nuove = prog.stanze.filter((s) => !s.piano && pianoDi(prog, s) !== pianoId && idx > 0);
+  const nuove = props.lettura ? [] : prog.stanze.filter((s) => !s.piano && pianoDi(prog, s) !== pianoId && idx > 0);
   useEffect(() => {
     if (!nuove.length) return;
     const ids = new Set(nuove.map((s) => s.id));
@@ -2035,7 +2063,7 @@ export default function EditorPianta(props: PropsEditor) {
         <button type="button" className="ed-ic" disabled={idx >= piani.length - 1} onClick={() => cambia(piani[idx + 1].id)} aria-label="Piano sopra" title="Piano sopra">
           ▲
         </button>
-        <button type="button" className="ed-piano-nome" onClick={() => { setMenuPiano((x) => !x); setNomeMod(null); }}>
+        <button type="button" className="ed-piano-nome" onClick={() => { if (props.lettura) return; setMenuPiano((x) => !x); setNomeMod(null); }}>
           {piani[idx]?.nome ?? "Piano"}
           {piani.length > 1 ? <small> {idx + 1}/{piani.length}</small> : null}
         </button>
