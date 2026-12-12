@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "tsx --test src/lib/calcoli/*.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
@@ -20,6 +21,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/webxr": "^0.5.24",
+    "tsx": "^4.19.2",
     "typescript": "^5.6.0"
   }
 }

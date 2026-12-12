@@ -6,6 +6,7 @@ const tools = [
     title: "Lastre",
     icona: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 9h16M4 15h16M12 3v18" /></>,
     text: "Calcola quante lastre servono per pareti e controsoffitti.",
+    pronto: true,
   },
   {
     href: "/viti-struttura",
