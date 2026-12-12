@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import EditorPianta, { type SelEditor } from "@/components/mappatura/EditorPianta";
+import EditorPianta, { type MisureNette, type SelEditor } from "@/components/mappatura/EditorPianta";
 import { distanza, fmtMetri, impostaUnita, unitaAttuale, type Unita } from "@/lib/mappatura/geometria";
 import { altezzaBase, altezzeAngoliDi, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
 import { caricaProgetto } from "@/lib/mappatura/progetti-online";
@@ -48,14 +48,16 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
 
   // Barra azioni per il muro scelto: misure del muro, altezza della stanza e porte/finestre di quel muro
   const azioniMuro = useMemo(() => {
-    function Azioni(sel: SelEditor) {
+    function Azioni(sel: SelEditor, misure: MisureNette) {
       if (!prog || !sel || sel.t !== "lato") {
         return <span className="ed-chip"><span>Tocca un muro</span><small>per vedere le azioni</small></span>;
       }
       const stanza = prog.stanze.find((s) => s.id === sel.s);
       if (!stanza) return null;
       const pm = puntiMondo(stanza);
-      const lungh = distanza(pm[sel.i], pm[(sel.i + 1) % pm.length]);
+      // lunghezza NETTA: tra le facce dei muri vicini e delle contropareti già inserite (non la linea dei punti)
+      const netta = misure(sel.s, sel.i).lungM;
+      const lungh = netta > 0.05 ? netta : distanza(pm[sel.i], pm[(sel.i + 1) % pm.length]);
       // Altezze ai due estremi del muro (possono essere diverse: soffitto inclinato)
       const angoli = altezzeAngoliDi(stanza);
       const altezza = angoli[sel.i] ?? altezzaBase(stanza);
@@ -109,11 +111,14 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
         modifica: `/mappatura-stanza/${planimetriaId}`,
         azioni: azioniMuro,
         // ogni lavorazione con muro di riferimento si vede sul disegno con il suo ingombro e il suo colore
-        sovrapposizioni: lavorazioni.flatMap((l) => {
-          const r = l.input?.riferimento;
-          if (!r?.stanzaId || typeof r.lato !== "number" || !r.ingombroMm) return [];
-          return [{ id: l.id, stanzaId: r.stanzaId, lato: r.lato, spessoreM: r.ingombroMm / 1000, colore: r.colore ?? "#f59e0b" }];
-        }),
+        // dalla più vecchia (priorità 0): agli incroci vince lei, la più nuova si accorcia
+        sovrapposizioni: [...lavorazioni]
+          .sort((a, b) => a.created_at.localeCompare(b.created_at))
+          .flatMap((l, k) => {
+            const r = l.input?.riferimento;
+            if (!r?.stanzaId || typeof r.lato !== "number" || !r.ingombroMm) return [];
+            return [{ id: l.id, stanzaId: r.stanzaId, lato: r.lato, spessoreM: r.ingombroMm / 1000, colore: r.colore ?? "#f59e0b", priorita: k }];
+          }),
       }}
       // in sola lettura niente di quanto segue viene mai usato: sono segnaposto
       onApplica={nulla}

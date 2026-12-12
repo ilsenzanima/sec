@@ -70,6 +70,8 @@ import {
 // Il canvas è un unico SVG; la vista (centro + pixel per metro) è locale. La pagina NON si ingrandisce:
 // zoom e pan agiscono solo sul disegno, barre e pulsanti restano fissi.
 
+/** Misure nette di un muro (m): `lungM` = lunghezza lungo la faccia del muro, `internaM` = lunghezza della faccia finita verso la stanza */
+export type MisureNette = (stanzaId: string, lato: number) => { lungM: number; internaM: number; spessoreMuroM: number };
 type Vista = { cx: number; cy: number; k: number }; // centro (mondo, m) e pixel per metro
 const K_MIN = 6;
 const K_MAX = 700;
@@ -151,9 +153,10 @@ function EditorPiantaBase({
   indietro?: string; // dove porta la freccia in alto a sinistra (il progetto da cui si è arrivati)
   // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
   // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
-  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode;
-    /** Ingombri da disegnare accanto a un muro (es. una controparete): spessore vero in metri, colore a scelta */
-    sovrapposizioni?: { id: string; stanzaId: string; lato: number; spessoreM: number; colore: string }[];
+  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor, misure: MisureNette) => React.ReactNode;
+    /** Ingombri da disegnare accanto a un muro (es. una controparete): spessore vero in metri, colore a scelta.
+     *  `priorita` (0 = la più vecchia): agli incroci la fascia con priorità più alta arriva fino al muro, l'altra si ferma sulla sua faccia. */
+    sovrapposizioni?: { id: string; stanzaId: string; lato: number; spessoreM: number; colore: string; priorita: number }[];
   };
   onOverlay?: (aperto: boolean) => void; // c'è un pannello o una finestra aperta: il selettore del piano si nasconde
   fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
@@ -974,6 +977,59 @@ function EditorPiantaBase({
       varchi.set(id, lista);
     }
   }
+  // ---- Vista dei materiali: fasce degli ingombri e misure nette (in pixel, poi in metri) ----
+  type Retta = { x: number; y: number; ux: number; uy: number };
+  const incrocioRette = (A: Retta, B: Retta, ripiego: Punto): Punto => {
+    const den = A.ux * B.uy - A.uy * B.ux;
+    if (Math.abs(den) < 1e-6) return ripiego;
+    const t = ((B.x - A.x) * B.uy - (B.y - A.y) * B.ux) / den;
+    return { x: A.x + A.ux * t, y: A.y + A.uy * t };
+  };
+  // Tratto della faccia di un muro spostata di `d` pixel verso la stanza, tra i muri vicini. Se un muro vicino ha una fascia con priorità
+  // più alta di `prioMax`, il tratto si ferma sulla faccia interna di quella fascia (così l'angolo è coperto una volta sola).
+  const trattoFaccia = (stanzaId: string, lato: number, d: number, prioMax: number): [Punto, Punto] | null => {
+    const r0 = stanzeS.find((x) => x.s.id === stanzaId);
+    if (!r0) return null;
+    const { s, w, sgn } = r0;
+    const n = w.length;
+    if (n < 3 || !w[lato]) return null;
+    const mezzo = (i: number) => spPx(s.muri[i]) / 2;
+    const faccia = (i: number, dd: number): Retta => {
+      const a = w[i];
+      const b = w[(i + 1) % n];
+      const ln = distanza(a, b) || 1;
+      const ux = (b.x - a.x) / ln;
+      const uy = (b.y - a.y) / ln;
+      const nn = interno(ux, uy, sgn);
+      const sc = spostaMuro.get(s.muri[i]) ?? { x: 0, y: 0 };
+      return { x: a.x + sc.x + nn.x * dd, y: a.y + sc.y + nn.y * dd, ux, uy };
+    };
+    const extra = (i: number) =>
+      Math.max(0, ...(lettura?.sovrapposizioni ?? []).filter((o) => o.stanzaId === stanzaId && o.lato === i && o.priorita < prioMax).map((o) => Math.max(3, o.spessoreM * v.k)));
+    const prec = (lato + n - 1) % n;
+    const succ = (lato + 1) % n;
+    const mia = faccia(lato, d);
+    const lung = distanza(w[lato], w[succ]);
+    const A = incrocioRette(mia, faccia(prec, mezzo(prec) + extra(prec)), { x: mia.x, y: mia.y });
+    const B = incrocioRette(mia, faccia(succ, mezzo(succ) + extra(succ)), { x: mia.x + mia.ux * lung, y: mia.y + mia.uy * lung });
+    return [A, B];
+  };
+  const misureNette: MisureNette = (stanzaId, lato) => {
+    const r0 = stanzeS.find((x) => x.s.id === stanzaId);
+    const idMuro = r0?.s.muri[lato] as string;
+    const spM = r0 ? spessoreDi(prog, idMuro) : 0;
+    const d0 = r0 ? spPx(idMuro) / 2 : 0;
+    const mio = (lettura?.sovrapposizioni ?? []).filter((o) => o.stanzaId === stanzaId && o.lato === lato).sort((a, b) => a.priorita - b.priorita)[0];
+    const lungPx = (d: number, prio: number) => {
+      const t = trattoFaccia(stanzaId, lato, d, prio);
+      return t ? distanza(t[0], t[1]) / v.k : 0;
+    };
+    return {
+      spessoreMuroM: spM,
+      lungM: lungPx(d0, Infinity),
+      internaM: mio ? lungPx(d0 + Math.max(3, mio.spessoreM * v.k), mio.priorita) : lungPx(d0, Infinity),
+    };
+  };
   const vuoto = prog.stanze.length === 0 && lineeDi(prog).length === 0;
   const spessoreSel = selValida?.t === "lato" && stanzaSel ? spessoreDi(prog, stanzaSel.muri[selValida.i]) : 0;
 
@@ -1440,46 +1496,16 @@ function EditorPiantaBase({
         {lettura?.sovrapposizioni?.map((o) => {
           const r0 = stanzeS.find((x) => x.s.id === o.stanzaId);
           if (!r0) return null;
-          const { s, w, sgn } = r0;
-          const nPt = w.length;
-          const q = w[o.lato];
-          const r = w[(o.lato + 1) % nPt];
-          if (!q || !r) return null;
-          // retta della faccia interna di un muro (spostata di `d` pixel verso la stanza): punto + direzione
-          const faccia = (i: number, d: number) => {
-            const a = w[i];
-            const b2 = w[(i + 1) % nPt];
-            const ln = distanza(a, b2) || 1;
-            const ux = (b2.x - a.x) / ln;
-            const uy = (b2.y - a.y) / ln;
-            const nn = interno(ux, uy, sgn);
-            const sc = spostaMuro.get(s.muri[i]) ?? { x: 0, y: 0 };
-            return { x: a.x + sc.x + nn.x * d, y: a.y + sc.y + nn.y * d, ux, uy };
-          };
-          // intersezione di due rette; se sono parallele si tiene il punto di partenza
-          const incrocio = (A: { x: number; y: number; ux: number; uy: number }, B: { x: number; y: number; ux: number; uy: number }, ripiego: Punto): Punto => {
-            const den = A.ux * B.uy - A.uy * B.ux;
-            if (Math.abs(den) < 1e-6) return ripiego;
-            const t = ((B.x - A.x) * B.uy - (B.y - A.y) * B.ux) / den;
-            return { x: A.x + A.ux * t, y: A.y + A.uy * t };
-          };
-          const prec = (o.lato + nPt - 1) % nPt;
-          const succ = (o.lato + 1) % nPt;
-          const mezzo = (i: number) => spPx(s.muri[i]) / 2;
-          const d0 = mezzo(o.lato);
+          const d0 = spPx(r0.s.muri[o.lato]) / 2;
           const d1 = d0 + Math.max(3, o.spessoreM * v.k);
-          // i due lati lunghi della fascia si fermano sulla faccia interna dei muri vicini (angoli retti o no)
-          const estremi = (d: number): [Punto, Punto] => {
-            const mia = faccia(o.lato, d);
-            return [incrocio(mia, faccia(prec, mezzo(prec)), { x: mia.x, y: mia.y }), incrocio(mia, faccia(succ, mezzo(succ)), { x: mia.x + mia.ux * distanza(q, r), y: mia.y + mia.uy * distanza(q, r) })];
-          };
-          const [a0, b0] = estremi(d0);
-          const [a1, b1] = estremi(d1);
+          const t0 = trattoFaccia(o.stanzaId, o.lato, d0, o.priorita);
+          const t1 = trattoFaccia(o.stanzaId, o.lato, d1, o.priorita);
+          if (!t0 || !t1) return null;
           const pt = (p: Punto) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
           return (
             <polygon
               key={`ing${o.id}`}
-              points={`${pt(a0)} ${pt(b0)} ${pt(b1)} ${pt(a1)}`}
+              points={`${pt(t0[0])} ${pt(t0[1])} ${pt(t1[1])} ${pt(t1[0])}`}
               fill={o.colore}
               fillOpacity={0.55}
               stroke={o.colore}
@@ -1588,6 +1614,19 @@ function EditorPiantaBase({
                       <text x={M.x} y={M.y + 0.5} textAnchor="middle" dominantBaseline="middle" fontSize={12.5} fontWeight={600} fill={evid ? "#0d6b45" : "#1b2140"}>
                         {testo}
                       </text>
+                      {/* vista materiali: spessore del muro e misura netta della faccia finita, solo se c'è spazio */}
+                      {lettura && lungPx > 190 && (() => {
+                        const m = misureNette(s.id, i);
+                        // sotto la quota, ma sempre dal lato lontano dal muro (nel riferimento ruotato della scritta)
+                        const rad = (ang * Math.PI) / 180;
+                        const sotto = -Math.sin(rad) * nn.x + Math.cos(rad) * nn.y >= 0 ? 1 : -1;
+                        const t2 = `sp. ${Math.round(m.spessoreMuroM * 100)} cm · netta ${fmtMetri(m.internaM)}`;
+                        return (
+                          <text x={M.x} y={M.y + sotto * 25} textAnchor="middle" dominantBaseline="middle" fontSize={11.5} fontWeight={600} fill="#cfd5f2" stroke="#0b1020" strokeWidth={3} paintOrder="stroke">
+                            {t2}
+                          </text>
+                        );
+                      })()}
                     </g>
                   )}
                 </g>
@@ -1795,7 +1834,7 @@ function EditorPiantaBase({
 
       {lettura && (
         <div className="ed-ctx-wrap">
-          <div className="ed-ctx">{lettura.azioni(selValida)}</div>
+          <div className="ed-ctx">{lettura.azioni(selValida, misureNette)}</div>
         </div>
       )}
       {contesto && !lettura && (
