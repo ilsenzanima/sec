@@ -12,9 +12,10 @@ import {
   type SistemaControsoffitto,
 } from "@/lib/calcoli";
 import { PiantaControsoffitto, SezioneControsoffitto } from "./Disegni";
+import SalvaNelProgetto from "./SalvaNelProgetto";
 import { Avvisi, Campo, Selettore, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
-export default function CalcolatoreControsoffitto() {
+export default function CalcolatoreControsoffitto({ progettoId }: { progettoId?: string }) {
   const D = PARAMETRI_CONTROSOFFITTO_DEFAULT;
   const [t, setT] = useState({
     larghezza: aTesto(D.larghezza),
@@ -222,6 +223,13 @@ export default function CalcolatoreControsoffitto() {
             Interassi, stucco, nastro e viti: valori medi di manuali tecnici di posa. I valori &quot;stima&quot; non sono
             nei manuali. Non include botole, velette, giunti di dilatazione e requisiti di fuoco/acustica.
           </p>
+          <SalvaNelProgetto
+            tipo="controsoffitto"
+            progettoId={progettoId}
+            input={parametri}
+            voci={r.voci}
+            riepilogo={`Controsoffitto: ${fmt(parametri.larghezza)} × ${fmt(parametri.lunghezza)} m, ${fmt(r.superficieMq)} mq`}
+          />
         </div>
       )}
     </>

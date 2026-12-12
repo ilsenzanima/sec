@@ -2,6 +2,13 @@ import Link from "next/link";
 
 const tools = [
   {
+    href: "/progetti",
+    title: "Progetti",
+    icona: <path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />,
+    text: "Raccogli in un progetto (es. Casa Rossi) i rilievi delle stanze e i calcoli di cartongesso.",
+    pronto: true,
+  },
+  {
     href: "/lastre",
     title: "Lastre",
     icona: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M4 9h16M4 15h16M12 3v18" /></>,
