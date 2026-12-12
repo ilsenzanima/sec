@@ -455,7 +455,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     try {
       const c = await caricaProgetto(progettoId);
       if (!c) {
-        setErrCarica("Planimetria non trovata. Potrebbe essere stato eliminato.");
+        setErrCarica("Planimetria non trovata. Potrebbe essere stata eliminata.");
         return;
       }
       versioneServer.current = c.updated_at;
@@ -782,7 +782,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
         onBlur={salvaNome}
         style={{ fontSize: "1.5rem", fontWeight: 600, marginTop: ".5rem" }}
       />
-      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: la planimetria si salva da solo online.</p>
+      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: la planimetria si salva da sola online.</p>
       <p className="small" style={{ color: statoSalv === "salvato" ? "#5be3a0" : statoSalv === "salvo" ? undefined : "#ff7b7b" }}>
         {statoSalv === "salvato" && "✓ Salvato online"}
         {statoSalv === "salvo" && "Salvataggio in corso…"}
