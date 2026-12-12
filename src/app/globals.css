@@ -427,3 +427,5 @@ details summary { cursor: pointer; font-weight: 600; }
 .modale-scheda { width: 100%; max-width: 420px; }
 textarea { font: inherit; padding: .6rem .75rem; border-radius: 12px; border: 1px solid var(--linea); background: var(--surf2); color: var(--testo); min-height: 90px; resize: vertical; }
 .muro-sel { cursor: pointer; }
+.ed-titolo-lettura { background: var(--surf); padding: .45rem .9rem; border-radius: 999px; font-weight: 600; font-size: .9rem; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.ed-top a.ed-ib-lab { background: var(--surf); box-shadow: 0 2px 8px rgba(0,0,0,.4); border-radius: 999px; padding: 0 .9rem; text-decoration: none; }
