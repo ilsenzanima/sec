@@ -455,7 +455,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
     try {
       const c = await caricaProgetto(progettoId);
       if (!c) {
-        setErrCarica("Progetto non trovato. Potrebbe essere stato eliminato.");
+        setErrCarica("Planimetria non trovata. Potrebbe essere stata eliminata.");
         return;
       }
       versioneServer.current = c.updated_at;
@@ -681,13 +681,13 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   );
 
   const pannelloEditor = (sezione: "stanza" | "riepilogo" | "salvataggio", focus?: "misure" | "aperture", vaiA?: (id: string) => void) => {
-    if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoDi(vaiA) : <p className="muted">Nessuna stanza nel progetto.</p>;
+    if (sezione === "riepilogo") return prog.stanze.length > 0 ? riepilogoDi(vaiA) : <p className="muted">Nessuna stanza nella planimetria.</p>;
     if (sezione === "salvataggio")
       return (
         <>
           <label>
             Nome del progetto
-            <input aria-label="Nome del progetto" value={nomeProg} onChange={(e) => cambiaNome(e.target.value)} onBlur={salvaNome} />
+            <input aria-label="Nome della planimetria" value={nomeProg} onChange={(e) => cambiaNome(e.target.value)} onBlur={salvaNome} />
           </label>
           <p className="small" style={{ color: statoSalv === "salvato" ? "#5be3a0" : statoSalv === "salvo" ? undefined : "#ff7b7b" }}>
             {statoSalv === "salvato" && "✓ Salvato online"}
@@ -727,7 +727,7 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
   return (
     <>
       <p className="small" style={{ margin: 0 }}>
-        <Link href="/mappatura-stanza">← Tutti i progetti</Link>
+        <Link href="/mappatura-stanza">← Tutte le planimetrie</Link>
       </p>
       {errCarica && <p className="error">{errCarica}</p>}
       {caricato && editor && (
@@ -772,17 +772,17 @@ export default function MappaturaStanza({ progettoId }: { progettoId: string }) 
           <MisuraAR onFine={(pts, d, ap) => nuovaForma("", pts, "realtà aumentata", d ?? [], ap)} />
         </div>
       )}
-      {!caricato && !errCarica && <p className="muted">Apro il progetto…</p>}
+      {!caricato && !errCarica && <p className="muted">Apro la planimetria…</p>}
       {caricato && (
         <>
       <input
-        aria-label="Nome del progetto"
+        aria-label="Nome della planimetria"
         value={nomeProg}
         onChange={(e) => cambiaNome(e.target.value)}
         onBlur={salvaNome}
         style={{ fontSize: "1.5rem", fontWeight: 600, marginTop: ".5rem" }}
       />
-      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: il progetto si salva da solo online.</p>
+      <p className="muted">Disegna la forma, correggi le misure col metro, aggiungi porte e finestre. Poi passa alla stanza successiva: la planimetria si salva da sola online.</p>
       <p className="small" style={{ color: statoSalv === "salvato" ? "#5be3a0" : statoSalv === "salvo" ? undefined : "#ff7b7b" }}>
         {statoSalv === "salvato" && "✓ Salvato online"}
         {statoSalv === "salvo" && "Salvataggio in corso…"}

@@ -67,7 +67,7 @@ export default function ElencoContenitori() {
   return (
     <>
       <h1>Progetti</h1>
-      <p className="muted">Un progetto (per esempio «Casa Rossi») raccoglie i rilievi delle stanze e i calcoli di cartongesso.</p>
+      <p className="muted">Un progetto (per esempio «Casa Rossi») raccoglie le planimetrie (anche più di una) e i calcoli di cartongesso.</p>
 
       {errore && <p className="error" style={{ marginBottom: "1rem" }}>{errore}</p>}
 
@@ -97,7 +97,7 @@ export default function ElencoContenitori() {
                   <strong>{v.nome}</strong>
                   <br />
                   <span className="muted small">
-                    {v.rilievi} {v.rilievi === 1 ? "rilievo" : "rilievi"} · {v.calcoli} {v.calcoli === 1 ? "calcolo" : "calcoli"} · aggiornato {data(v.updated_at)}
+                    {v.rilievi} {v.rilievi === 1 ? "planimetria" : "planimetrie"} · {v.calcoli} {v.calcoli === 1 ? "calcolo" : "calcoli"} · aggiornato {data(v.updated_at)}
                   </span>
                 </Link>
                 <button type="button" className="secondary piccolo" onClick={() => setRinomina({ id: v.id, nome: v.nome })}>Rinomina</button>
@@ -113,7 +113,7 @@ export default function ElencoContenitori() {
             )}
             {elimina === v.id && (
               <p className="error small" style={{ margin: 0 }}>
-                Eliminare «{v.nome}»? I rilievi NON vengono cancellati (tornano «non assegnati»); i calcoli salvati nel progetto sì.
+                Eliminare «{v.nome}»? Le planimetrie NON vengono cancellate (tornano «non assegnate»); i calcoli salvati nel progetto sì.
               </p>
             )}
           </div>
