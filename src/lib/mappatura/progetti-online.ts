@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { leggiProgetto, progettoVuoto, type Progetto } from "./progetto";
 
 export type VocePrg = { id: string; nome: string; updated_at: string; stanze: number };
-export type ProgettoCaricato = { id: string; nome: string; updated_at: string; dati: Progetto };
+export type ProgettoCaricato = { id: string; nome: string; updated_at: string; dati: Progetto; progetto_id: string | null };
 
 const TABELLA = "progetti_rilievo";
 
@@ -45,12 +45,12 @@ export async function eliminaProgetto(id: string): Promise<void> {
 
 export async function caricaProgetto(id: string): Promise<ProgettoCaricato | null> {
   const sb = createClient();
-  const { data, error } = await sb.from(TABELLA).select("id, nome, updated_at, dati").eq("id", id).maybeSingle();
+  const { data, error } = await sb.from(TABELLA).select("id, nome, updated_at, dati, progetto_id").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
   // Passa dalla lettura sicura: scarta stanze malformate
   const dati = leggiProgetto(JSON.stringify(data.dati)) ?? progettoVuoto();
-  return { id: data.id as string, nome: data.nome as string, updated_at: data.updated_at as string, dati };
+  return { id: data.id as string, nome: data.nome as string, updated_at: data.updated_at as string, dati, progetto_id: (data.progetto_id as string | null) ?? null };
 }
 
 // Salva i dati. Se un altro dispositivo ha salvato nel frattempo (updated_at diverso da quello che

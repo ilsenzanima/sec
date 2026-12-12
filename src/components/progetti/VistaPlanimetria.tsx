@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import EditorPianta, { type SelEditor } from "@/components/mappatura/EditorPianta";
 import { distanza, fmtMetri, impostaUnita, unitaAttuale, type Unita } from "@/lib/mappatura/geometria";
-import { puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
+import { altezzaBase, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
 import { caricaProgetto } from "@/lib/mappatura/progetti-online";
 
 const nulla = () => {};
@@ -39,7 +39,7 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
       if (!stanza) return null;
       const pm = puntiMondo(stanza);
       const lungh = distanza(pm[sel.i], pm[(sel.i + 1) % pm.length]);
-      const altezza = stanza.altezza ?? 0;
+      const altezza = altezzaBase(stanza);
       const ap = stanza.aperture
         .filter((a) => a.lato === sel.i && (a.tipo === "porta" || a.tipo === "finestra") && a.larghezza > 0)
         .map((a) => `${a.tipo}:${a.larghezza.toFixed(2)}:${(a.altezza ?? (a.tipo === "porta" ? 2.1 : 1.2)).toFixed(2)}:${(a.davanzale ?? 0.9).toFixed(2)}`);
