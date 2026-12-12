@@ -108,6 +108,12 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
         indietro: `/progetti/${progettoId}`,
         modifica: `/mappatura-stanza/${planimetriaId}`,
         azioni: azioniMuro,
+        // ogni lavorazione con muro di riferimento si vede sul disegno con il suo ingombro e il suo colore
+        sovrapposizioni: lavorazioni.flatMap((l) => {
+          const r = l.input?.riferimento;
+          if (!r?.stanzaId || typeof r.lato !== "number" || !r.ingombroMm) return [];
+          return [{ id: l.id, stanzaId: r.stanzaId, lato: r.lato, spessoreM: r.ingombroMm / 1000, colore: r.colore ?? "#f59e0b" }];
+        }),
       }}
       // in sola lettura niente di quanto segue viene mai usato: sono segnaposto
       onApplica={nulla}

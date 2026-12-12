@@ -151,7 +151,10 @@ function EditorPiantaBase({
   indietro?: string; // dove porta la freccia in alto a sinistra (il progetto da cui si è arrivati)
   // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
   // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
-  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode };
+  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode;
+    /** Ingombri da disegnare accanto a un muro (es. una controparete): spessore vero in metri, colore a scelta */
+    sovrapposizioni?: { id: string; stanzaId: string; lato: number; spessoreM: number; colore: string }[];
+  };
   onOverlay?: (aperto: boolean) => void; // c'è un pannello o una finestra aperta: il selettore del piano si nasconde
   fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
   prog: Progetto;
@@ -1430,6 +1433,34 @@ function EditorPiantaBase({
                 );
               })}
             </g>
+          );
+        })}
+
+        {/* 3b) solo nella vista dei materiali: ingombro delle contropareti, in scala, dalla faccia interna del muro verso la stanza */}
+        {lettura?.sovrapposizioni?.map((o) => {
+          const r0 = stanzeS.find((x) => x.s.id === o.stanzaId);
+          if (!r0) return null;
+          const { s, w, sgn } = r0;
+          const q = w[o.lato];
+          const r = w[(o.lato + 1) % w.length];
+          if (!q || !r) return null;
+          const ln = distanza(q, r) || 1;
+          const nn = interno((r.x - q.x) / ln, (r.y - q.y) / ln, sgn);
+          const idMuro = s.muri[o.lato];
+          const sc = spostaMuro.get(idMuro) ?? { x: 0, y: 0 };
+          const d0 = spPx(idMuro) / 2;
+          const d1 = d0 + Math.max(3, o.spessoreM * v.k);
+          const P = (p: Punto, d: number) => `${(p.x + sc.x + nn.x * d).toFixed(2)},${(p.y + sc.y + nn.y * d).toFixed(2)}`;
+          return (
+            <polygon
+              key={`ing${o.id}`}
+              points={`${P(q, d0)} ${P(r, d0)} ${P(r, d1)} ${P(q, d1)}`}
+              fill={o.colore}
+              fillOpacity={0.55}
+              stroke={o.colore}
+              strokeWidth={1.6}
+              style={{ pointerEvents: "none" }}
+            />
           );
         })}
 

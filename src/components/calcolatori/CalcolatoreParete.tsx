@@ -328,6 +328,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale, incorpor
               voci={r.voci}
               riepilogo={`${titolo}: ${fmt(parametri.larghezza)} × ${fmt(parametri.altezza)} m, ${fmt(r.superficieNettaMq)} mq`}
               riferimento={incorporato.riferimento}
+              ingombroMm={s?.spessoreFinitoMm}
               onAggiunta={incorporato.onAggiunta}
             />
           ) : (

@@ -14,6 +14,7 @@ export default function AggiungiLavorazione({
   voci,
   riepilogo,
   riferimento,
+  ingombroMm,
   onAggiunta,
 }: {
   tipo: TipoCalcolo;
@@ -22,9 +23,12 @@ export default function AggiungiLavorazione({
   voci: Voce[];
   riepilogo: string;
   riferimento: Record<string, unknown>;
+  /** Spessore finito della controparete (mm): serve a disegnarla sul canvas */
+  ingombroMm?: number;
   onAggiunta: () => void;
 }) {
   const [nome, setNome] = useState("");
+  const [colore, setColore] = useState("#f59e0b");
   const [salvo, setSalvo] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
@@ -36,7 +40,7 @@ export default function AggiungiLavorazione({
         progettoId,
         tipo,
         nome.trim() || riepilogo,
-        { parametri: input, riferimento },
+        { parametri: input, riferimento: { ...riferimento, ingombroMm, colore } },
         { riepilogo, voci: voci.map((v) => ({ nome: v.nome, quantita: v.quantita, unita: v.unita })) },
       );
       onAggiunta();
@@ -52,6 +56,10 @@ export default function AggiungiLavorazione({
       <label>
         Nome della lavorazione (facoltativo)
         <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder={riepilogo} />
+      </label>
+      <label>
+        Colore sul disegno
+        <input type="color" value={colore} onChange={(e) => setColore(e.target.value)} style={{ height: "2.5rem" }} />
       </label>
       <button type="button" onClick={aggiungi} disabled={salvo}>
         {salvo ? "Aggiungo…" : "Aggiungi alle lavorazioni"}

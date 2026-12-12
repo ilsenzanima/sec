@@ -13,7 +13,7 @@ export type CalcoloSalvato = {
   nome: string;
   created_at: string;
   /** Per le lavorazioni del canvas: { parametri, riferimento: { planimetriaId, stanzaId, lato } } */
-  input?: { riferimento?: { planimetriaId?: string; stanzaId?: string; lato?: number } } | null;
+  input?: { riferimento?: { planimetriaId?: string; stanzaId?: string; lato?: number; ingombroMm?: number; colore?: string } } | null;
   risultato: { riepilogo?: string; voci?: { nome: string; quantita: number; unita: string }[] };
 };
 
