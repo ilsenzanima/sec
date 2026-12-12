@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import EditorPianta, { type SelEditor } from "@/components/mappatura/EditorPianta";
 import { distanza, fmtMetri, impostaUnita, unitaAttuale, type Unita } from "@/lib/mappatura/geometria";
-import { altezzaBase, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
+import { altezzaBase, altezzeAngoliDi, puntiMondo, type Progetto } from "@/lib/mappatura/progetto";
 import { caricaProgetto } from "@/lib/mappatura/progetti-online";
 
 const nulla = () => {};
@@ -39,18 +39,22 @@ export default function VistaPlanimetria({ progettoId, planimetriaId }: { proget
       if (!stanza) return null;
       const pm = puntiMondo(stanza);
       const lungh = distanza(pm[sel.i], pm[(sel.i + 1) % pm.length]);
-      const altezza = altezzaBase(stanza);
+      // Altezze ai due estremi del muro (possono essere diverse: soffitto inclinato)
+      const angoli = altezzeAngoliDi(stanza);
+      const altezza = angoli[sel.i] ?? altezzaBase(stanza);
+      const altezzaFine = angoli[(sel.i + 1) % pm.length] ?? altezza;
       const ap = stanza.aperture
         .filter((a) => a.lato === sel.i && (a.tipo === "porta" || a.tipo === "finestra") && a.larghezza > 0)
         .map((a) => `${a.tipo}:${a.larghezza.toFixed(2)}:${(a.altezza ?? (a.tipo === "porta" ? 2.1 : 1.2)).toFixed(2)}:${(a.davanzale ?? 0.9).toFixed(2)}`);
       const q = new URLSearchParams({ progetto: progettoId, larghezza: lungh.toFixed(2) });
       if (altezza > 0) q.set("altezza", altezza.toFixed(2));
+      if (altezzaFine > 0 && Math.abs(altezzaFine - altezza) > 0.004) q.set("altezzaFine", altezzaFine.toFixed(2));
       if (ap.length) q.set("aperture", ap.join("|"));
       return (
         <>
           <span className="ed-chip">
             <span>{stanza.nome.trim() || "Stanza"} · muro {sel.i + 1}</span>
-            <small>{fmtMetri(lungh)}{altezza > 0 ? ` × ${fmtMetri(altezza)}` : ""}{ap.length ? ` · ${ap.length} ${ap.length === 1 ? "apertura" : "aperture"}` : ""}</small>
+            <small>{fmtMetri(lungh)}{altezza > 0 ? ` × ${fmtMetri(altezza)}${altezzaFine > 0 && Math.abs(altezzaFine - altezza) > 0.004 ? ` → ${fmtMetri(altezzaFine)}` : ""}` : ""}{ap.length ? ` · ${ap.length} ${ap.length === 1 ? "apertura" : "aperture"}` : ""}</small>
           </span>
           <Link href={`/lastre/controparete?${q.toString()}`} className="ed-ib ed-ib-lab" style={{ background: "var(--accento)", color: "#fff", textDecoration: "none" }}>
             + Controparete

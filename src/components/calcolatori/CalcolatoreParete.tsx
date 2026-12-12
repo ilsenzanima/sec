@@ -34,6 +34,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
 
   const [t, setT] = useState({
     altezza: iniziale?.altezza ?? aTesto(D.altezza),
+    altezzaFine: iniziale?.altezzaFine ?? "",
     larghezza: iniziale?.larghezza ?? aTesto(D.larghezza),
     passo: "",
     spessoreLastra: aTesto(D.spessoreLastraMm),
@@ -70,6 +71,8 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
     () => ({
       tipo,
       altezza: aNumero(t.altezza),
+      // vuoto = stessa altezza dall'inizio alla fine; compilato = parete a trapezio
+      altezzaFine: t.altezzaFine.trim() ? aNumero(t.altezzaFine) : undefined,
       larghezza: aNumero(t.larghezza),
       sezione: sezione === "auto" ? null : sezione,
       dorsoDorso: dorso === "auto" ? null : dorso === "si",
@@ -141,6 +144,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale }: { tipo
 
       <div className="card form-grid">
         <Campo etichetta="Altezza" unita="m" valore={t.altezza} onChange={imposta("altezza")} />
+        <Campo etichetta="Altezza a fine parete (se diversa)" unita="m" valore={t.altezzaFine} onChange={imposta("altezzaFine")} />
         <Campo etichetta="Larghezza" unita="m" valore={t.larghezza} onChange={imposta("larghezza")} />
         <Selettore
           etichetta="Lastra"

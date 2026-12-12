@@ -40,7 +40,10 @@ export type Apertura = {
 export type ParametriParete = {
   /** parete = 2 lati rivestiti; controparete = 1 lato, addossata a un muro */
   tipo: "parete" | "controparete";
+  /** Altezza (m). Se `altezzaFine` è indicata, è l'altezza all'inizio della parete */
   altezza: number;
+  /** Altezza (m) alla fine della parete, se diversa dall'inizio (parete a trapezio). Assente = uguale */
+  altezzaFine?: number;
   larghezza: number;
 
   /** null = automatico (scelto dal calcolo in base all'altezza) */
@@ -101,6 +104,19 @@ export const PARAMETRI_DEFAULT: ParametriParete = {
   aperture: [],
   detraiAperture: true,
 };
+
+/** Altezze della parete: la più alta, la più bassa, la media e se è inclinata (trapezio) */
+export function altezzeParete(p: Pick<ParametriParete, "altezza" | "altezzaFine">) {
+  const fine = p.altezzaFine ?? p.altezza;
+  return {
+    inizio: p.altezza,
+    fine,
+    max: Math.max(p.altezza, fine),
+    min: Math.min(p.altezza, fine),
+    media: (p.altezza + fine) / 2,
+    inclinata: Math.abs(p.altezza - fine) > 1e-9,
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Scelta automatica di profilo e interasse                            */
@@ -181,6 +197,7 @@ export function suggerisciStruttura(
 export function validaParametri(p: ParametriParete): string[] {
   const errori = controllaPositivi([
     { valore: p.altezza, nome: "L'altezza" },
+    ...(p.altezzaFine !== undefined ? [{ valore: p.altezzaFine, nome: "L'altezza finale" }] : []),
     { valore: p.larghezza, nome: "La larghezza" },
     { valore: p.superficieLastraMq, nome: "La superficie della lastra" },
     { valore: p.spessoreLastraMm, nome: "Lo spessore della lastra" },
@@ -200,12 +217,13 @@ export function validaParametri(p: ParametriParete): string[] {
   if (!Number.isFinite(p.sfridoPercentuale) || p.sfridoPercentuale < 0) {
     errori.push("Lo sfrido non può essere negativo.");
   }
-  if (!Number.isFinite(p.riduzioneMontanteMm) || p.riduzioneMontanteMm < 0 || p.riduzioneMontanteMm / 1000 >= p.altezza) {
+  if (!Number.isFinite(p.riduzioneMontanteMm) || p.riduzioneMontanteMm < 0 || p.riduzioneMontanteMm / 1000 >= altezzeParete(p).min) {
     errori.push("La riduzione del montante deve essere positiva e minore dell'altezza.");
   }
   if (p.rasaturaKgMq !== null && (!Number.isFinite(p.rasaturaKgMq) || p.rasaturaKgMq < 0)) {
     errori.push("Il consumo di rasatura non può essere negativo.");
   }
+  const hMaxVal = altezzeParete(p).max;
   p.aperture.forEach((a, i) => {
     const n = `Apertura ${i + 1}`;
     if (!(a.larghezzaM > 0) || !(a.altezzaM > 0) || !Number.isFinite(a.larghezzaM + a.altezzaM)) {
@@ -214,9 +232,9 @@ export function validaParametri(p: ParametriParete): string[] {
       errori.push(`${n}: la quantità deve essere almeno 1.`);
     } else if (a.larghezzaM >= p.larghezza) {
       errori.push(`${n}: è più larga della parete.`);
-    } else if (a.tipo === "porta" && a.altezzaM >= p.altezza) {
+    } else if (a.tipo === "porta" && a.altezzaM >= hMaxVal) {
       errori.push(`${n}: la porta è più alta della parete.`);
-    } else if (a.tipo === "finestra" && !(a.quotaDavanzaleM >= 0 && a.quotaDavanzaleM + a.altezzaM < p.altezza)) {
+    } else if (a.tipo === "finestra" && !(a.quotaDavanzaleM >= 0 && a.quotaDavanzaleM + a.altezzaM < hMaxVal)) {
       errori.push(`${n}: il davanzale più l'altezza della finestra devono stare dentro l'altezza della parete.`);
     }
   });
@@ -256,9 +274,11 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   const voci: Voce[] = [];
   const lati = p.tipo === "parete" ? 2 : 1;
   const controparete = p.tipo === "controparete";
+  // Altezze: con `altezzaFine` la parete è un trapezio; struttura e profilo si scelgono sull'altezza massima
+  const H = altezzeParete(p);
 
   /* --- struttura: scelta automatica o manuale --- */
-  const sugg = suggerisciStruttura(p.altezza, p.stratiPerLato, p.piastrelle);
+  const sugg = suggerisciStruttura(H.max, p.stratiPerLato, p.piastrelle);
   const sezione = p.sezione ?? (controparete ? "C50" : sugg.sezione);
   const sezioneAutomatica = p.sezione === null;
   const dorsoAutomatico = p.dorsoDorso === null;
@@ -272,14 +292,14 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     hmax = altezzaMassima(sezione, dorso, passo, p.stratiPerLato);
     if (hmax === null) {
       avvisi.push(`Per un passo di ${passo} cm non ci sono tabelle di altezza massima (arrivano fino a 60 cm): verifica la scheda tecnica.`);
-    } else if (p.altezza > hmax + 1e-9) {
+    } else if (H.max > hmax + 1e-9) {
       avvisi.push(
-        `Altezza ${p.altezza} m oltre il massimo di ${hmax} m per ${sezione}${dorso ? " dorso-dorso" : ""} a passo ${passo} cm: ` +
+        `Altezza ${arrotonda(H.max)} m oltre il massimo di ${hmax} m per ${sezione}${dorso ? " dorso-dorso" : ""} a passo ${passo} cm: ` +
           (sugg.copreAltezza
             ? `scegli ad esempio ${sugg.sezione}${sugg.dorsoDorso ? " dorso-dorso" : ""} a passo ${sugg.passoCm} cm.`
             : "serve una verifica strutturale (profilo più grande, doppia orditura o più lastre)."),
       );
-    } else if (p.stratiPerLato < 2 && p.altezza > HMAX_CONSIGLIATA_1_LASTRA) {
+    } else if (p.stratiPerLato < 2 && H.max > HMAX_CONSIGLIATA_1_LASTRA) {
       avvisi.push("Con una sola lastra per lato si consiglia di non superare 5 m di altezza (micro-fessure sui giunti): meglio 2 lastre.");
     }
     if (!sugg.copreAltezza && p.sezione === null && p.passoMontantiCm === null && p.dorsoDorso === null) {
@@ -294,7 +314,10 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   if (p.stratiPerLato >= 3) {
     avvisi.push("Con 3 o più strati le quantità di viti sono stimate dai dati dei 2 strati.");
   }
-  if (p.altezza > 4) {
+  if (H.inclinata) {
+    avvisi.push(`Parete a quote diverse (da ${arrotonda(H.inizio)} a ${arrotonda(H.fine)} m): superfici sull'area reale del trapezio, montanti lunghi quanto l'altezza nel loro punto, profilo scelto sull'altezza massima.`);
+  }
+  if (H.max > 4) {
     avvisi.push("Sopra i 4 m i montanti sono disponibili solo da 0,8 mm (profili C 75/100/150, barre da 5 a 8 m) e vanno fissati con viti autoperforanti.");
   }
   if (p.larghezza > 15) {
@@ -302,16 +325,28 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   }
 
   /* --- superfici --- */
-  const lorda = p.altezza * p.larghezza;
+  const lorda = H.media * p.larghezza;
   const areaAperture = p.aperture.reduce((s, a) => s + a.larghezzaM * a.altezzaM * a.quantita, 0);
   const netta = Math.max(0, lorda - (p.detraiAperture ? areaAperture : 0));
 
   /* --- montanti: lunghezza, quantità, barre --- */
-  const lMont = p.altezza - p.riduzioneMontanteMm / 1000;
+  const rid = p.riduzioneMontanteMm / 1000;
+  const lMont = H.max - rid; // il più lungo (decide la barra)
+  const lMedia = H.media - rid;
   const passoM = passo / 100;
-  let montantiInteri = (arrotondaSu(p.larghezza / passoM) + 1) * (dorso ? 2 : 1);
+  const nPosizioni = arrotondaSu(p.larghezza / passoM) + 1;
+  const copie = dorso ? 2 : 1;
+  let montantiInteri = nPosizioni * copie;
+  // Lunghezza di ogni montante lungo la parete (uno ogni passo, l'ultimo a fine parete)
+  const lunghezzeBase: number[] = [];
+  for (let i = 0; i < nPosizioni; i++) {
+    const x = Math.min(i * passoM, p.larghezza);
+    lunghezzeBase.push(H.inizio + ((H.fine - H.inizio) * x) / p.larghezza - rid);
+  }
   const cortiM: number[] = []; // lunghezze dei pezzi corti sopra/sotto le aperture
-  let guideTot = 2 * p.larghezza;
+  // Guida in alto: segue la pendenza
+  const guidaAlto = Math.hypot(p.larghezza, H.fine - H.inizio);
+  let guideTot = p.larghezza + guidaAlto;
   let traversiGuideM = 0;
   for (const a of p.aperture) {
     const q = a.quantita;
@@ -319,7 +354,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     montantiInteri += (-nTolti + 4) * q; // via i montanti nel vano, dentro 2 stipiti doppi (4 pezzi)
     const nSopra = arrotondaSu(a.larghezzaM / passoM);
     const quota = a.tipo === "finestra" ? a.quotaDavanzaleM : 0;
-    const sopra = p.altezza - (quota + a.altezzaM) - p.riduzioneMontanteMm / 1000;
+    const sopra = H.media - (quota + a.altezzaM) - rid;
     for (let i = 0; i < nSopra * q; i++) if (sopra > 0.05) cortiM.push(sopra);
     traversiGuideM += (a.larghezzaM + 0.1) * q; // traverso sopra
     if (a.tipo === "finestra") {
@@ -344,14 +379,25 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
     avvisi.push(`Il montante (${arrotonda(lMont)} m) è più lungo delle barre di ${sezione}: vanno giuntati con sovrapposizione e viti ogni 50-100 cm.`);
   }
   const perBarra = Math.max(1, Math.floor(barraMont / lMont + 1e-9));
-  const barreInteri = scelta ? arrotondaSu(montantiInteri / perBarra) : montantiInteri * arrotondaSu(lMont / barraMont);
+  // Lunghezza totale dei montanti interi: quelli sulla linea + gli aggiunti/tolti dalle aperture (a lunghezza media)
+  const lunghezzaTotale =
+    lunghezzeBase.reduce((s, x) => s + x, 0) * copie + (montantiInteri - nPosizioni * copie) * lMedia;
+  const barreInteri = H.inclinata
+    ? arrotondaSu(lunghezzaTotale / barraMont) // stima: i pezzi si ricavano tagliando le barre
+    : scelta
+      ? arrotondaSu(montantiInteri / perBarra)
+      : montantiInteri * arrotondaSu(lMont / barraMont);
   voci.push({
     id: "montanti",
     nome: `Montanti ${sezione}/50${dorso ? " (dorso-dorso)" : ""}`,
     quantita: montantiInteri,
     unita: "pezzi",
+    stima: H.inclinata || undefined,
     dettaglio:
-      `ciascuno da ${arrotonda(lMont)} m; passo ${passo} cm; barre da ${barraMont} m (acciaio ${spMont} mm): ${barreInteri} barre` +
+      (H.inclinata
+        ? `da ${arrotonda(Math.min(...lunghezzeBase))} a ${arrotonda(Math.max(...lunghezzeBase))} m`
+        : `ciascuno da ${arrotonda(lMont)} m`) +
+      `; passo ${passo} cm; barre da ${barraMont} m (acciaio ${spMont} mm): ${barreInteri} barre` +
       (p.aperture.length ? "; compresi gli stipiti doppi delle aperture" : ""),
   });
   if (cortiM.length > 0) {
@@ -377,7 +423,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       `${arrotondaSu(guideTot / p.lunghezzaBarraGuidaM)} barre da ${p.lunghezzaBarraGuidaM} m` +
       (p.aperture.length ? "; contate anche le guide sopra/sotto le aperture e la guida a pavimento interrotta alle porte (+20 cm per lato)" : ""),
   });
-  const guarnizioneM = 2 * p.larghezza;
+  const guarnizioneM = p.larghezza + guidaAlto;
   voci.push({
     id: "guarnizione",
     nome: "Nastro di guarnizione sulle guide",
@@ -471,7 +517,7 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   if (p.aperture.length > 0) {
     avvisi.push("Aperture: profili di rinforzo (stipiti doppi, traversi) e montanti corti sono una stima basata sugli schemi tipici di posa; verifica con il progetto. Per porte tagliafuoco o pesanti servono profili speciali (es. asolato da 2 mm).");
   }
-  if (p.altezza < 2.7) {
+  if (H.max < 2.7) {
     avvisi.push("Per pareti sotto i 2,7 m il nastro biadesivo può sostituire i tasselli sulle guide (se non ci sono requisiti REI).");
   }
 

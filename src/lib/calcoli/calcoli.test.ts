@@ -136,3 +136,29 @@ test("controsoffitto doppia orditura: primari automatici e pendini da tabella", 
 test("controsoffitto: validazione", () => {
   assert.throws(() => calcolaControsoffitto({ ...PARAMETRI_CONTROSOFFITTO_DEFAULT, larghezza: 0 }));
 });
+
+/* --- parete a trapezio (altezze diverse ai due estremi) --- */
+import { altezzeParete } from "./parete";
+
+test("trapezio: superficie sull'area reale e montanti con altezza locale", () => {
+  const piana = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, larghezza: 4 });
+  const trap = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 2.5, altezzaFine: 3.5, larghezza: 4 });
+  assert.equal(trap.superficieLordaMq, piana.superficieLordaMq); // media 3 m
+  const mont = trap.voci.find((v) => v.id === "montanti")!;
+  assert.match(mont.dettaglio ?? "", /da 2[,.]\d+ a 3[,.]\d+ m/);
+  const guide = trap.voci.find((v) => v.id === "guide")!;
+  assert.ok(guide.quantita > 4 + 4); // guida in alto più lunga di 4 m per la pendenza
+});
+
+test("trapezio: il profilo si sceglie sull'altezza massima", () => {
+  const trap = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 2.5, altezzaFine: 5, larghezza: 4 });
+  const alta = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 5, larghezza: 4 });
+  assert.equal(trap.struttura.sezione, alta.struttura.sezione);
+  assert.equal(altezzeParete({ altezza: 2.5, altezzaFine: 5 }).inclinata, true);
+});
+
+test("senza altezzaFine il risultato non cambia", () => {
+  const a = calcolaParete({ ...PARAMETRI_DEFAULT });
+  const b = calcolaParete({ ...PARAMETRI_DEFAULT, altezzaFine: PARAMETRI_DEFAULT.altezza });
+  assert.deepEqual(a.voci, b.voci);
+});
