@@ -15,6 +15,7 @@ import {
   type Sezione,
 } from "@/lib/calcoli";
 import { SezioneParete, VistaFrontaleParete } from "./Disegni";
+import SalvaNelProgetto from "./SalvaNelProgetto";
 import { Avvisi, Campo, Selettore, Spunta, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
 type AperturaTesto = { tipo: Apertura["tipo"]; larghezza: string; altezza: string; quota: string; quantita: string };
@@ -26,7 +27,7 @@ const FINITURE: { valore: LivelloFinitura; testo: string }[] = [
   { valore: "Q4", testo: "Q4: rasatura completa" },
 ];
 
-export default function CalcolatoreParete({ tipo }: { tipo: "parete" | "controparete" }) {
+export default function CalcolatoreParete({ tipo, progettoId }: { tipo: "parete" | "controparete"; progettoId?: string }) {
   const D = PARAMETRI_DEFAULT;
   const controparete = tipo === "controparete";
 
@@ -310,6 +311,13 @@ export default function CalcolatoreParete({ tipo }: { tipo: "parete" | "contropa
             Altezze massime, consumi, profili, interassi e regole di posa: valori medi di manuali tecnici di posa. I valori segnati &quot;stima&quot; non sono nei manuali. Non include sagome speciali, giunti di dilatazione,
             paraspigoli e accessori.
           </p>
+          <SalvaNelProgetto
+            tipo={tipo}
+            progettoId={progettoId}
+            input={parametri}
+            voci={r.voci}
+            riepilogo={`${titolo}: ${fmt(parametri.larghezza)} × ${fmt(parametri.altezza)} m, ${fmt(r.superficieNettaMq)} mq`}
+          />
         </div>
       )}
     </>

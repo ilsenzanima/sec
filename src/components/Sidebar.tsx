@@ -7,6 +7,7 @@ import { logout } from "@/app/login/actions";
 // Icone semplici (SVG) per la barra in basso
 const icone = {
   home: <path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
+  progetti: <path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />,
   lastre: (
     <>
       <rect x="4" y="3" width="16" height="18" rx="2" />
@@ -39,6 +40,7 @@ type Icona = keyof typeof icone;
 // Voci del menu: qui aggiungeremo i futuri strumenti di calcolo
 const links: { href: string; label: string; titolo: string; icona: Icona; centro?: boolean }[] = [
   { href: "/", label: "Home", titolo: "Strumenti di calcolo", icona: "home" },
+  { href: "/progetti", label: "Progetti", titolo: "Progetti", icona: "progetti" },
   { href: "/lastre", label: "Lastre", titolo: "Lastre", icona: "lastre" },
   { href: "/mappatura-stanza", label: "Stanza", titolo: "Mappatura stanza", icona: "stanza", centro: true },
   { href: "/viti-struttura", label: "Struttura", titolo: "Viti e struttura", icona: "viti" },
