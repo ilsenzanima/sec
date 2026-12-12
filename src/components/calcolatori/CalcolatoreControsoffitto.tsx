@@ -14,9 +14,11 @@ import {
 import { PiantaControsoffitto, SezioneControsoffitto } from "./Disegni";
 import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
+import AggiungiLavorazione from "./AggiungiLavorazione";
+import type { Incorporato } from "./CalcolatoreParete";
 import { Avvisi, Campo, Selettore, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
-export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { progettoId?: string; iniziale?: MisureIniziali }) {
+export default function CalcolatoreControsoffitto({ progettoId, iniziale, incorporato }: { progettoId?: string; iniziale?: MisureIniziali; incorporato?: Incorporato }) {
   const D = PARAMETRI_CONTROSOFFITTO_DEFAULT;
   const [t, setT] = useState({
     larghezza: iniziale?.larghezza ?? aTesto(D.larghezza),
@@ -88,8 +90,8 @@ export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { pr
 
   return (
     <>
-      <h1>Controsoffitto in cartongesso</h1>
-      <p className="muted">
+      {!incorporato && <h1>Controsoffitto in cartongesso</h1>}
+      <p className="muted" hidden={!!incorporato}>
         Inserisci le misure della stanza: interassi di profili e pendini vengono proposti in base al peso, e si possono
         modificare.
       </p>
@@ -224,13 +226,25 @@ export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { pr
             Interassi, stucco, nastro e viti: valori medi di manuali tecnici di posa. I valori &quot;stima&quot; non sono
             nei manuali. Non include botole, velette, giunti di dilatazione e requisiti di fuoco/acustica.
           </p>
-          <SalvaNelProgetto
-            tipo="controsoffitto"
-            progettoId={progettoId}
-            input={parametri}
-            voci={r.voci}
-            riepilogo={`Controsoffitto: ${fmt(parametri.larghezza)} × ${fmt(parametri.lunghezza)} m, ${fmt(r.superficieMq)} mq`}
-          />
+          {incorporato && progettoId ? (
+            <AggiungiLavorazione
+              tipo="controsoffitto"
+              progettoId={progettoId}
+              input={parametri}
+              voci={r.voci}
+              riepilogo={`Controsoffitto: ${fmt(parametri.larghezza)} × ${fmt(parametri.lunghezza)} m, ${fmt(r.superficieMq)} mq`}
+              riferimento={incorporato.riferimento}
+              onAggiunta={incorporato.onAggiunta}
+            />
+          ) : (
+            <SalvaNelProgetto
+              tipo="controsoffitto"
+              progettoId={progettoId}
+              input={parametri}
+              voci={r.voci}
+              riepilogo={`Controsoffitto: ${fmt(parametri.larghezza)} × ${fmt(parametri.lunghezza)} m, ${fmt(r.superficieMq)} mq`}
+            />
+          )}
         </div>
       )}
     </>

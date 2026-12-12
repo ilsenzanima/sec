@@ -36,6 +36,7 @@ import {
   puntoBloccato,
 } from "@/lib/mappatura/progetto";
 import { angoliMuri, poligonoTratto, type MuroPx } from "@/lib/mappatura/muri-disegno";
+import { areaNettaM2, misureNetteM, trattoFacciaM, type Ingombro, type NetteMuro } from "@/lib/mappatura/ingombri";
 import EditorTraccia from "./EditorTraccia";
 import { ModaleAltezza, ModaleApertura, ModaleForme, ModaleLinea, ModaleMuretto, ModaleStanza, type EsitoApertura, type EsitoLinea } from "./EditorModali";
 import {
@@ -70,6 +71,10 @@ import {
 // Il canvas è un unico SVG; la vista (centro + pixel per metro) è locale. La pagina NON si ingrandisce:
 // zoom e pan agiscono solo sul disegno, barre e pulsanti restano fissi.
 
+/** Misure nette di un muro (m): `lungM` = lunghezza lungo la faccia del muro, `internaM` = lunghezza della faccia finita verso la stanza */
+export type MisureNette = (stanzaId: string, lato: number) => NetteMuro;
+/** Area netta di una stanza (stanza meno le fasce degli ingombri) */
+export type AreaNetta = (stanzaId: string) => { areaM2: number; perimetroM: number; poligono: Punto[] } | null;
 type Vista = { cx: number; cy: number; k: number }; // centro (mondo, m) e pixel per metro
 const K_MIN = 6;
 const K_MAX = 700;
@@ -151,7 +156,11 @@ function EditorPiantaBase({
   indietro?: string; // dove porta la freccia in alto a sinistra (il progetto da cui si è arrivati)
   // Modalità SOLA LETTURA (vista «Calcolo materiali»): stesso disegno, zoom e pan; i muri si scelgono col tocco ma nulla si modifica.
   // "azioni" disegna la barra con i pulsanti per il muro scelto (per esempio «+ Controparete»).
-  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor) => React.ReactNode };
+  lettura?: { titolo: string; indietro: string; modifica: string; azioni: (sel: SelEditor, misure: MisureNette, areaNetta: AreaNetta) => React.ReactNode;
+    /** Ingombri da disegnare accanto a un muro (es. una controparete): spessore vero in metri, colore a scelta.
+     *  `priorita` (0 = la più vecchia): agli incroci la fascia con priorità più alta arriva fino al muro, l'altra si ferma sulla sua faccia. */
+    sovrapposizioni?: { id: string; stanzaId: string; lato: number; spessoreM: number; colore: string; priorita: number }[];
+  };
   onOverlay?: (aperto: boolean) => void; // c'è un pannello o una finestra aperta: il selettore del piano si nasconde
   fantasma?: { stanze: Punto[][]; linee: [Punto, Punto][] }; // il piano sotto, in trasparenza (coordinate del mondo)
   prog: Progetto;
@@ -403,7 +412,12 @@ function EditorPiantaBase({
           }
         });
       }
-      return best;
+      if (best) return best;
+      // lontano dai muri: l'interno di una stanza (serve per il controsoffitto)
+      for (let j = stanze.length - 1; j >= 0; j--) {
+        if (dentroPoligono(q, stanze[j].ps)) return { t: "stanza", s: stanze[j].s.id };
+      }
+      return null;
     }
 
     // 1) l'angolo già selezionato (più comodo da riprendere col dito)
@@ -971,6 +985,16 @@ function EditorPiantaBase({
       varchi.set(id, lista);
     }
   }
+  // ---- Vista dei materiali: fasce degli ingombri e misure nette (geometria in metri: src/lib/mappatura/ingombri.ts, con i test) ----
+  const ingombri: Ingombro[] = (lettura?.sovrapposizioni ?? []).map((o) => ({ id: o.id, stanzaId: o.stanzaId, lato: o.lato, spessoreM: o.spessoreM, priorita: o.priorita }));
+  const misureNette: MisureNette = (stanzaId, lato) => {
+    const st = prog.stanze.find((x) => x.id === stanzaId);
+    return st ? misureNetteM(prog, st, lato, ingombri) : { spessoreMuroM: 0, lungM: 0, internaM: 0 };
+  };
+  const areaNetta: AreaNetta = (stanzaId) => {
+    const st = prog.stanze.find((x) => x.id === stanzaId);
+    return st ? areaNettaM2(prog, st, ingombri) : null;
+  };
   const vuoto = prog.stanze.length === 0 && lineeDi(prog).length === 0;
   const spessoreSel = selValida?.t === "lato" && stanzaSel ? spessoreDi(prog, stanzaSel.muri[selValida.i]) : 0;
 
@@ -1433,6 +1457,32 @@ function EditorPiantaBase({
           );
         })}
 
+        {/* 3b) solo nella vista dei materiali: ingombro delle contropareti, in scala, dalla faccia interna del muro verso la stanza */}
+        {lettura?.sovrapposizioni?.map((o) => {
+          const st = prog.stanze.find((x) => x.id === o.stanzaId);
+          if (!st) return null;
+          const d0 = spessoreDi(prog, st.muri[o.lato] as string) / 2;
+          const d1 = d0 + Math.max(3 / v.k, o.spessoreM); // almeno 3 px, per vederla anche da lontano
+          const t0 = trattoFacciaM(prog, st, o.lato, d0, o.priorita, ingombri);
+          const t1 = trattoFacciaM(prog, st, o.lato, d1, o.priorita, ingombri);
+          if (!t0 || !t1) return null;
+          const pt = (p: Punto) => {
+            const q = S(p);
+            return `${q.x.toFixed(2)},${q.y.toFixed(2)}`;
+          };
+          return (
+            <polygon
+              key={`ing${o.id}`}
+              points={`${pt(t0[0])} ${pt(t0[1])} ${pt(t1[1])} ${pt(t1[0])}`}
+              fill={o.colore}
+              fillOpacity={0.55}
+              stroke={o.colore}
+              strokeWidth={1.6}
+              style={{ pointerEvents: "none" }}
+            />
+          );
+        })}
+
         {/* 4) nomi, aree, quote, numeri e maniglie degli angoli */}
         {stanzeS.map(({ s, w, sgn, centro, sel_ }) => {
           // Quanto spazio ha la stanza sullo schermo: se non basta per nome e metratura si vede solo il numero (come nel Riepilogo)
@@ -1532,6 +1582,19 @@ function EditorPiantaBase({
                       <text x={M.x} y={M.y + 0.5} textAnchor="middle" dominantBaseline="middle" fontSize={12.5} fontWeight={600} fill={evid ? "#0d6b45" : "#1b2140"}>
                         {testo}
                       </text>
+                      {/* vista materiali: spessore del muro e misura netta della faccia finita, solo se c'è spazio */}
+                      {lettura && lungPx > 190 && (() => {
+                        const m = misureNette(s.id, i);
+                        // sotto la quota, ma sempre dal lato lontano dal muro (nel riferimento ruotato della scritta)
+                        const rad = (ang * Math.PI) / 180;
+                        const sotto = -Math.sin(rad) * nn.x + Math.cos(rad) * nn.y >= 0 ? 1 : -1;
+                        const t2 = `sp. ${Math.round(m.spessoreMuroM * 100)} cm · netta ${fmtMetri(m.internaM)}`;
+                        return (
+                          <text x={M.x} y={M.y + sotto * 25} textAnchor="middle" dominantBaseline="middle" fontSize={11.5} fontWeight={600} fill="#cfd5f2" stroke="#0b1020" strokeWidth={3} paintOrder="stroke">
+                            {t2}
+                          </text>
+                        );
+                      })()}
                     </g>
                   )}
                 </g>
@@ -1739,7 +1802,7 @@ function EditorPiantaBase({
 
       {lettura && (
         <div className="ed-ctx-wrap">
-          <div className="ed-ctx">{lettura.azioni(selValida)}</div>
+          <div className="ed-ctx">{lettura.azioni(selValida, misureNette, areaNetta)}</div>
         </div>
       )}
       {contesto && !lettura && (
