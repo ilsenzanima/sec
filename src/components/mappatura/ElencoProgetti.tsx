@@ -29,7 +29,7 @@ export default function ElencoProgetti() {
       setVoci(await elencaProgetti());
       setErrore(null);
     } catch (e) {
-      setErrore(`Non riesco a leggere i progetti: ${(e as Error).message}`);
+      setErrore(`Non riesco a leggere le planimetrie: ${(e as Error).message}`);
       setVoci([]);
     }
   }, []);
@@ -42,10 +42,10 @@ export default function ElencoProgetti() {
   async function crea() {
     setOccupato(true);
     try {
-      const id = await creaProgetto(nome.trim() || "Nuovo progetto");
+      const id = await creaProgetto(nome.trim() || "Nuova planimetria");
       router.push(`/mappatura-stanza/${id}`);
     } catch (e) {
-      setErrore(`Non riesco a creare il progetto: ${(e as Error).message}`);
+      setErrore(`Non riesco a creare la planimetria: ${(e as Error).message}`);
       setOccupato(false);
     }
   }
@@ -90,9 +90,9 @@ export default function ElencoProgetti() {
 
   return (
     <>
-      <h1>Progetti di rilievo</h1>
+      <h1>Planimetrie</h1>
       <p className="muted">
-        Ogni planimetria è un progetto, salvato online: lo ritrovi uguale dal computer e dal telefono con lo stesso accesso.
+        Ogni rilievo è una planimetria, salvata online: lo ritrovi uguale dal computer e dal telefono con lo stesso accesso.
       </p>
 
       {errore && <p className="error" style={{ marginBottom: "1rem" }}>{errore}</p>}
@@ -102,28 +102,28 @@ export default function ElencoProgetti() {
           <h2>Rilievo trovato su questo dispositivo</h2>
           <p className="muted small" style={{ margin: 0 }}>
             C&apos;è un rilievo con {locale.stanze.length} {locale.stanze.length === 1 ? "stanza" : "stanze"} salvato solo qui.
-            Puoi portarlo online in un nuovo progetto: la copia sul dispositivo non viene cancellata.
+            Puoi portarlo online in una nuova planimetria: la copia sul dispositivo non viene cancellata.
           </p>
           <button type="button" disabled={occupato} onClick={importaLocale}>
-            Importa nel primo progetto online
+            Importa come planimetria online
           </button>
         </div>
       )}
 
       <div className="card stack">
-        <h2>Nuovo progetto</h2>
+        <h2>Nuova planimetria</h2>
         <label>
-          Nome (es. Casa Rossi, piano terra)
-          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nuovo progetto" />
+          Nome (es. Piano terra)
+          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nuova planimetria" />
         </label>
         <button type="button" disabled={occupato} onClick={crea}>
-          Crea progetto
+          Crea planimetria
         </button>
       </div>
 
       <div className="stack" style={{ marginTop: "1rem" }}>
-        {voci === null && <p className="muted">Carico i progetti…</p>}
-        {voci?.length === 0 && !errore && <p className="muted">Nessun progetto ancora: creane uno qui sopra.</p>}
+        {voci === null && <p className="muted">Carico le planimetrie…</p>}
+        {voci?.length === 0 && !errore && <p className="muted">Nessuna planimetria ancora: creane una qui sopra.</p>}
         {voci?.map((v) => (
           <div key={v.id} className="card stack">
             {rinomina?.id === v.id ? (

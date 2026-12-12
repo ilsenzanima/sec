@@ -43,7 +43,6 @@ const links: { href: string; label: string; titolo: string; icona: Icona; centro
   { href: "/progetti", label: "Progetti", titolo: "Progetti", icona: "progetti" },
   { href: "/lastre", label: "Lastre", titolo: "Lastre", icona: "lastre" },
   { href: "/mappatura-stanza", label: "Stanza", titolo: "Mappatura stanza", icona: "stanza", centro: true },
-  { href: "/viti-struttura", label: "Struttura", titolo: "Viti e struttura", icona: "viti" },
   { href: "/scarica-app", label: "App", titolo: "Scarica app", icona: "app" },
 ];
 

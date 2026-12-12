@@ -16,16 +16,10 @@ const tools = [
     pronto: true,
   },
   {
-    href: "/viti-struttura",
-    title: "Viti e struttura",
-    icona: <><circle cx="12" cy="6" r="3" /><path d="M12 9v12M9 13l6 1.5M9 17l6 1.5" /></>,
-    text: "Calcola viti, montanti e guide della struttura.",
-  },
-  {
     href: "/mappatura-stanza",
-    title: "Mappatura stanza",
+    title: "Planimetrie",
     icona: <><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5" /><rect x="8" y="8" width="8" height="8" rx="1" /></>,
-    text: "Misura la stanza con la fotocamera, disegna la piantina e scaricala in PDF.",
+    text: "Misura le stanze con la fotocamera, disegna la planimetria e scaricala in PDF.",
     pronto: true,
   },
 ];

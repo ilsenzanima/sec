@@ -54,7 +54,7 @@ export default function DettaglioProgetto({ id }: { id: string }) {
   async function nuovoRilievo() {
     setOccupato(true);
     try {
-      const rid = await creaRilievoNelProgetto(id, `Rilievo ${rilievi.length + 1}`);
+      const rid = await creaRilievoNelProgetto(id, `Planimetria ${rilievi.length + 1}`);
       router.push(`/mappatura-stanza/${rid}`);
     } catch (e) {
       setErrore((e as Error).message);
@@ -98,8 +98,8 @@ export default function DettaglioProgetto({ id }: { id: string }) {
       {errore && <p className="error" style={{ marginBottom: "1rem" }}>{errore}</p>}
 
       <div className="card stack">
-        <h2>Rilievi</h2>
-        {rilievi.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessun rilievo in questo progetto.</p>}
+        <h2>Planimetrie</h2>
+        {rilievi.length === 0 && <p className="muted" style={{ margin: 0 }}>Nessuna planimetria in questo progetto.</p>}
         {rilievi.map((r) => (
           <div key={r.id} className="riga-lato" style={{ alignItems: "center" }}>
             <Link href={`/mappatura-stanza/${r.id}`} style={{ flex: 1 }}>
@@ -110,11 +110,11 @@ export default function DettaglioProgetto({ id }: { id: string }) {
             <button type="button" className="secondary piccolo" onClick={() => sposta(r.id, null)}>Togli dal progetto</button>
           </div>
         ))}
-        <button type="button" disabled={occupato} onClick={nuovoRilievo}>Nuovo rilievo in questo progetto</button>
+        <button type="button" disabled={occupato} onClick={nuovoRilievo}>Nuova planimetria in questo progetto</button>
         {liberi.length > 0 && (
           <div className="riga-lato">
             <label>
-              Aggiungi un rilievo già salvato
+              Aggiungi una planimetria già salvata
               <select value={scelto} onChange={(e) => setScelto(e.target.value)}>
                 <option value="">Scegli…</option>
                 {liberi.map((l) => (
