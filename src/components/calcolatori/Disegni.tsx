@@ -69,10 +69,18 @@ function Tratteggio({ id, colore = "#6b7785" }: { id: string; colore?: string })
 
 export type DatiDisegnoParete = {
   controparete: boolean;
+  /** Altezza massima e larghezza totale (rettangolo che contiene la superficie) */
   altezzaMm: number;
   larghezzaMm: number;
+  /** Tratti con altezza diversa (soffitto spiovente, trapezio): disegna la sagoma superiore */
+  profilo?: { larghezzaMm: number; altezzaMm: number; altezzaFineMm: number }[];
   passoMm: number;
+  /** Profondità del sistema: l'anima della guida (mm) */
   animaMm: number;
+  /** Lati rivestiti con le lastre (1 o 2) */
+  lati?: number;
+  /** Montante con la schiena rivolta verso la lastra (49x27): larghezza della schiena e profondità */
+  montanteSchiena?: { larghezzaMm: number; profonditaMm: number };
   lanaMm: number; // 0 se non c'è lana
   spessoreLastraMm: number;
   stratiPerLato: number;
@@ -122,6 +130,25 @@ export function VistaFrontaleParete(d: DatiDisegnoParete) {
       <defs>
         <Tratteggio id={`${id}-v`} colore={COL} />
       </defs>
+      {/* sagoma superiore se le altezze cambiano */}
+      {d.profilo && (
+        <polyline
+          points={(() => {
+            let x = 0;
+            const pts: string[] = [];
+            for (const t of d.profilo) {
+              pts.push(`${x0 + x * s},${yBot - t.altezzaMm * s}`);
+              x += t.larghezzaMm;
+              pts.push(`${x0 + x * s},${yBot - t.altezzaFineMm * s}`);
+            }
+            return pts.join(" ");
+          })()}
+          fill="none"
+          stroke="#dc2626"
+          strokeWidth={1.6}
+          strokeDasharray="6 4"
+        />
+      )}
       {/* guide */}
       <rect x={x0} y={yTop} width={w} height={guida} fill="#9fb3c8" stroke="#1c2530" strokeWidth={0.8} />
       <rect x={x0} y={yBot - guida} width={w} height={guida} fill="#9fb3c8" stroke="#1c2530" strokeWidth={0.8} />
@@ -171,7 +198,8 @@ export function SezioneParete(d: DatiDisegnoParete) {
   const sx = (W - mx - mr) / (d.passoMm * (intervalli + 0.4));
   const x0 = mx + 0.2 * d.passoMm * sx;
   const lastreLato = d.stratiPerLato * d.spessoreLastraMm;
-  const tot = d.animaMm + lastreLato * (d.controparete ? 1 : 2);
+  const lati = d.lati ?? (d.controparete ? 1 : 2);
+  const tot = d.animaMm + lastreLato * lati;
   const sy = Math.min(190 / tot, 4);
   const xl = mx;
   const xr = x0 + intervalli * d.passoMm * sx + 0.2 * d.passoMm * sx;
@@ -197,7 +225,7 @@ export function SezioneParete(d: DatiDisegnoParete) {
       {/* lana */}
       {lana > 0 && <rect x={xl} y={yLana} width={larg} height={lana * sy} fill={`url(#${id}-l)`} stroke="#a16207" strokeWidth={0.6} opacity={0.8} />}
       {/* lastre lato B oppure muro esistente */}
-      {d.controparete ? (
+      {lati === 1 ? (
         <rect x={xl} y={yB} width={larg} height={22} fill={`url(#${id}-m)`} stroke="#1c2530" strokeWidth={0.8} />
       ) : (
         Array.from({ length: d.stratiPerLato }, (_, i) => (
@@ -207,6 +235,20 @@ export function SezioneParete(d: DatiDisegnoParete) {
       {/* montanti: C visti dall'alto */}
       {Array.from({ length: intervalli + 1 }, (_, i) => {
         const x = x0 + i * d.passoMm * sx;
+        // montante 49x27: la schiena (lato largo) sta contro la lastra da avvitare, i bordi vanno verso il muro
+        if (d.montanteSchiena) {
+          const w = Math.min(d.montanteSchiena.larghezzaMm, d.passoMm * 0.8) * sx;
+          const prof = d.montanteSchiena.profonditaMm * sy;
+          return (
+            <path
+              key={i}
+              d={`M ${x - w / 2} ${yCavita + prof} L ${x - w / 2} ${yCavita} L ${x + w / 2} ${yCavita} L ${x + w / 2} ${yCavita + prof}`}
+              fill="none"
+              stroke="#2563eb"
+              strokeWidth={2.2}
+            />
+          );
+        }
         const c = (dx: number, dir: 1 | -1) => (
           <path
             d={`M ${x + dx + dir * ala} ${yCavita} L ${x + dx} ${yCavita} L ${x + dx} ${yCavita + d.animaMm * sy} L ${x + dx + dir * ala} ${yCavita + d.animaMm * sy}`}
@@ -230,13 +272,13 @@ export function SezioneParete(d: DatiDisegnoParete) {
       <QuotaV x={xr + 14} y1={yA} y2={yCavita} testo={`lastre ${d.stratiPerLato}×${f(d.spessoreLastraMm)} = ${f(lastreLato)} mm`} />
       <QuotaV x={xr + 14} y1={yCavita} y2={yB} testo={`profilo ${f(d.animaMm)} mm`} />
       {lana > 0 && <QuotaV x={xr + 120} y1={yLana} y2={yLana + lana * sy} testo={`lana ${f(lana)} mm`} />}
-      {!d.controparete && <QuotaV x={xr + 14} y1={yB} y2={yB + lastreLato * sy} testo={`lastre ${d.stratiPerLato}×${f(d.spessoreLastraMm)} = ${f(lastreLato)} mm`} />}
-      {d.controparete && (
+      {lati === 2 && <QuotaV x={xr + 14} y1={yB} y2={yB + lastreLato * sy} testo={`lastre ${d.stratiPerLato}×${f(d.spessoreLastraMm)} = ${f(lastreLato)} mm`} />}
+      {lati === 1 && (
         <text x={xl + 6} y={yB + 15} fontSize={10} fill="#1c2530">
           muro esistente
         </text>
       )}
-      <QuotaV x={xl - 8} y1={yA} y2={d.controparete ? yB : yB + lastreLato * sy} testo={`${f(tot)} mm`} lato="sx" />
+      <QuotaV x={xl - 8} y1={yA} y2={lati === 1 ? yB : yB + lastreLato * sy} testo={`${f(tot)} mm`} lato="sx" />
     </Riquadro>
   );
 }

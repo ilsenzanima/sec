@@ -14,14 +14,24 @@ export const SEZIONI: Sezione[] = ["C50", "C75", "C100", "C150"];
 /** Interassi (cm) presenti nelle tabelle, dal più largo al più stretto */
 export const PASSI_TABELLA = [60, 40, 30] as const;
 
+/** Tipo di montante: i profili C a sezione "grande" oppure il 49x27 (per contropareti e soffitti) */
+export type TipoMontante = Sezione | "M49x27";
+
 export type ProfiloDati = {
-  /** Larghezza anima (mm) */
+  /** Larghezza dell'anima della GUIDA (mm): è la profondità del sistema, a cui si sommano le lastre */
   animaMm: number;
+  /** Profondità del montante (mm), cioè quanto sta dentro la guida */
+  profonditaMontanteMm: number;
+  /** Nome sintetico della guida e del montante, per la distinta */
+  nomeGuida: string;
+  nomeMontante: string;
+  /** Chiave del montante nel catalogo del Magazzino ("larghezza x ala") */
+  chiaveMontante: string;
   /** Spessore consigliato della lana in intercapedine (mm) */
   lanaMm: number;
-  /** Lunghezze commerciali montante (m) per spessore acciaio 0,6 mm */
+  /** Lunghezze commerciali montante (m) per spessore acciaio 0,6 mm (articoli del Magazzino) */
   montante06M: number[];
-  /** Lunghezze commerciali montante (m) per spessore acciaio 0,8 mm */
+  /** Lunghezze commerciali montante (m) per spessore acciaio 0,8 mm (nessuna a Magazzino) */
   montante08M: number[];
   /** Lunghezze commerciali guida (m) */
   guidaM: number[];
@@ -29,12 +39,33 @@ export type ProfiloDati = {
   pesoCosto: number;
 };
 
+/** Le lunghezze delle barre sono quelle degli articoli del Magazzino (vedi catalogo-magazzino.ts) */
 export const PROFILI: Record<Sezione, ProfiloDati> = {
-  C50: { animaMm: 50, lanaMm: 40, montante06M: [3, 3.5, 4], montante08M: [3, 3.5, 4], guidaM: [3, 4], pesoCosto: 1 },
-  C75: { animaMm: 75, lanaMm: 60, montante06M: [2.8, 3, 3.5, 4], montante08M: [5, 6, 7, 8], guidaM: [3, 4], pesoCosto: 1.2 },
-  C100: { animaMm: 100, lanaMm: 80, montante06M: [3, 4, 5, 6], montante08M: [5, 6, 7, 8], guidaM: [3, 4], pesoCosto: 1.4 },
-  C150: { animaMm: 150, lanaMm: 140, montante06M: [3, 4, 5, 6], montante08M: [5, 6, 7, 8], guidaM: [3, 4], pesoCosto: 1.8 },
+  C50: { animaMm: 50, profonditaMontanteMm: 49, nomeGuida: "Guida U 50/40", nomeMontante: "Montante C 50/50", chiaveMontante: "49x50", lanaMm: 40, montante06M: [3, 3.5, 4], montante08M: [], guidaM: [3, 4], pesoCosto: 1 },
+  C75: { animaMm: 75, profonditaMontanteMm: 74, nomeGuida: "Guida U 75/40", nomeMontante: "Montante C 75/50", chiaveMontante: "74x50", lanaMm: 60, montante06M: [2.5, 2.8, 3, 3.2, 3.5, 4], montante08M: [], guidaM: [3, 4], pesoCosto: 1.2 },
+  C100: { animaMm: 100, profonditaMontanteMm: 99, nomeGuida: "Guida U 100/40", nomeMontante: "Montante C 100/50", chiaveMontante: "99x50", lanaMm: 80, montante06M: [3, 3.5, 4, 5, 6], montante08M: [], guidaM: [3, 4], pesoCosto: 1.4 },
+  C150: { animaMm: 150, profonditaMontanteMm: 149, nomeGuida: "Guida U 150/40", nomeMontante: "Montante C 150/50", chiaveMontante: "149x50", lanaMm: 140, montante06M: [2.8, 4, 5, 6, 7, 7.4], montante08M: [], guidaM: [4], pesoCosto: 1.8 },
 };
+
+/**
+ * Montante 49x27 con guida 28x30: pensato per contropareti e soffitti, dove serve poco spessore.
+ * Il montante sta con la SCHIENA (il lato largo 49 mm) rivolta verso la lastra da avvitare e i 27 mm di
+ * profondità dentro la guida da 28 mm: lo spessore del sistema è quello della guida (28 mm) più le lastre.
+ */
+export const PROFILO_49X27: ProfiloDati = {
+  animaMm: 28,
+  profonditaMontanteMm: 27,
+  nomeGuida: "Guida U 28/30",
+  nomeMontante: "Montante C 49x27",
+  chiaveMontante: "49x27",
+  lanaMm: 25,
+  montante06M: [3, 3.5, 4],
+  montante08M: [],
+  guidaM: [3, 4],
+  pesoCosto: 0.8,
+};
+
+export const profiloDi = (t: TipoMontante): ProfiloDati => (t === "M49x27" ? PROFILO_49X27 : PROFILI[t]);
 
 type Riga = { singoli: [number, number, number]; dorso: [number, number, number] };
 

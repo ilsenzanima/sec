@@ -14,6 +14,8 @@ export type Voce = {
   confezione?: { descrizione: string; numero: number };
   /** true = valore stimato (non ricavato da una tabella del produttore) */
   stima?: boolean;
+  /** Codice dell'articolo nel Magazzino, se la voce corrisponde a un articolo preciso */
+  codice?: string;
 };
 
 export type LivelloFinitura = "Q1" | "Q2" | "Q3" | "Q4";
@@ -74,13 +76,20 @@ export type OpzioniFinitura = {
   confezioneStuccoKg: number;
   confezioneNastroM: number;
   sfridoPercentuale: number;
+  /** Se presenti sostituiscono i consumi di default (le "Regole" dell'operatore) */
+  stuccoKgMqFaccia?: number;
+  nastroMMqFaccia?: number;
+  /** Codice dello stucco nel Magazzino */
+  codiceStucco?: string;
 };
 
 /** Stucco, nastro e rasatura per una superficie di facce a vista. */
 export function calcolaFinitura(facceMq: number, o: OpzioniFinitura): Voce[] {
   const voci: Voce[] = [];
-  const stucco = facceMq * CONSUMI_FINITURA.stuccoKgMqFaccia;
-  const nastro = facceMq * CONSUMI_FINITURA.nastroMMqFaccia;
+  const stuccoMq = o.stuccoKgMqFaccia ?? CONSUMI_FINITURA.stuccoKgMqFaccia;
+  const nastroMq = o.nastroMMqFaccia ?? CONSUMI_FINITURA.nastroMMqFaccia;
+  const stucco = facceMq * stuccoMq;
+  const nastro = facceMq * nastroMq;
   const rasKg =
     o.rasaturaKgMq != null && Number.isFinite(o.rasaturaKgMq)
       ? o.rasaturaKgMq
@@ -96,19 +105,20 @@ export function calcolaFinitura(facceMq: number, o: OpzioniFinitura): Voce[] {
     unita: "kg",
     dettaglio: ras
       ? `giunti ${arrotonda(stucco)} kg + rasatura ${arrotonda(rasatura)} kg (rasatura stimata)`
-      : `${CONSUMI_FINITURA.stuccoKgMqFaccia} kg per m² di faccia (Q2)`,
+      : `${stuccoMq} kg per m² di faccia (regola modificabile)`,
     confezione: {
       descrizione: `${o.confezioneStuccoKg} kg`,
       numero: arrotondaSu(stuccoTot / o.confezioneStuccoKg),
     },
     stima: ras,
+    codice: o.codiceStucco,
   });
   voci.push({
     id: "nastro-giunti",
     nome: "Nastro per giunti",
     quantita: arrotonda(nastro),
     unita: "m",
-    dettaglio: `${CONSUMI_FINITURA.nastroMMqFaccia} m per m² di faccia`,
+    dettaglio: `${nastroMq} m per m² di faccia (regola modificabile)`,
     confezione: {
       descrizione: `rotolo da ${o.confezioneNastroM} m`,
       numero: arrotondaSu(nastro / o.confezioneNastroM),
