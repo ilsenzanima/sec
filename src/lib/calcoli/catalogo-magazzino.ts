@@ -4,14 +4,15 @@
  * È una copia (snapshot) letta dal database del Magazzino il 13/12/2026, senza prezzi né giacenze.
  * Il resto del codice la usa solo tramite `catalogo.ts`: quando arriverà la chiamata live al Magazzino
  * basterà cambiare quel file, i calcoli non cambiano.
- * Sono stati lasciati fuori i prodotti che non sono lastre di cartongesso (Promatect, Supalux, Celenit...).
+ * Le lastre sono TUTTE quelle della categoria "Lastre" (41 articoli, anche non in cartongesso: Promatect, Supalux, Celenit...).
  */
 
 export type ArticoloMagazzino = { codice: string; nome: string; marca: string };
 
-export type LastraMagazzino = ArticoloMagazzino & { larghezzaMm: number; lunghezzaMm: number; spessoreMm: number };
+/** Le misure sono null se nella scheda dell'articolo non sono state inserite */
+export type LastraMagazzino = ArticoloMagazzino & { larghezzaMm: number | null; lunghezzaMm: number | null; spessoreMm: number | null };
 
-const L = (codice: string, nome: string, marca: string, spessoreMm: number, larghezzaMm: number, lunghezzaMm: number): LastraMagazzino => ({
+const L = (codice: string, nome: string, marca: string, spessoreMm: number | null, larghezzaMm: number | null, lunghezzaMm: number | null): LastraMagazzino => ({
   codice,
   nome,
   marca,
@@ -42,6 +43,26 @@ export const LASTRE_MAGAZZINO: LastraMagazzino[] = [
   L("LAS-KNA-242", "Flexi", "Knauf", 6.5, 1200, 3000),
   L("ART-00129", "FireBoard 25", "Knauf", 25, 1250, 2000),
   L("LAS-GLO-081", "Fireguard 13", "Global Building", 12.7, 1200, 2500),
+  L("LAS-GLO-082", "Fireguard 45", "Global Building", 45, 1200, 2000),
+  L("LAS-GYP-896", "Lastra Habito Forte Hydro 13", "Gyproc", null, null, null),
+  L("LAS-BFI-083", "Supersil", "Bfire", 12, 1200, 2000),
+  L("LAS-PRO-070", "Promatect 100x", "Promat", 12, 1200, 2500),
+  L("LAS-PRO-402", "Promatect 100x", "Promat", 12, 1200, 2000),
+  L("LAS-PRO-071", "Promatect 100x", "Promat", 20, 1200, 2000),
+  L("LAS-PRO-073", "Promatect H", "Promat", 12, 1250, 2500),
+  L("ART-00169", "Promatect H", "Promat", 15, 1250, 2500),
+  L("LAS-PRO-074", "Promatect L500", "Promat", 25, 1200, 2500),
+  L("LAS-PRO-255", "Promatect L500", "Promat", 30, 1200, 2500),
+  L("LAS-PRO-243", "Promatect L500", "Promat", 50, 1200, 2500),
+  L("LAS-PRO-075", "Promatect XG", "Promat", 15, 1200, 2500),
+  L("LAS-SUP-086", "Supalux-EG", "Supalux", 10, 1200, 2500),
+  L("LAS-SUP-085", "Supalux-EA", "Supalux", 15, 1200, 2500),
+  L("LAS-SUP-087", "Supalux-S", "Supalux", 15, 1200, 2500),
+  L("LAS-SUP-088", "Supalux-V30", "Supalux", 30, 1220, 1220),
+  L("LAS-SUP-089", "Supalux-V50", "Supalux", 50, 1220, 1220),
+  L("LAS-TEC-084", "Tecbor B 40", "Tecbor", 40, 1200, 2500),
+  L("LAS-CEL-249", "Celenit AB S08/15", "Celenit", 35, 1200, 600),
+  L("LAS-CEL-250", "Celenit AB S16/18", "Celenit", 35, 1200, 600),
 ];
 
 /** Lastra proposta di partenza */
@@ -115,6 +136,17 @@ export const LANE_MAGAZZINO: LanaMagazzino[] = [
   { codice: "LAN-MUL-575", nome: "Lana di vetro Isover IBR K 4+ con kraft 140 mm", marca: "", spessoreMm: 140, tipo: "vetro" },
 ];
 
-/** Altri articoli: nel Magazzino c'è un solo stucco per giunti da usare come riferimento; il nastro per giunti in carta non c'è */
+/** Altri articoli: nel Magazzino c'è un solo stucco per giunti da usare come riferimento */
 export const STUCCO_MAGAZZINO: ArticoloMagazzino = { codice: "STU-SIN-114", nome: "Stucco P25", marca: "Siniat" };
-export const NASTRO_GIUNTI_MAGAZZINO: ArticoloMagazzino | null = null;
+
+/**
+ * Nastro per giunti in carta e guarnizione delle guide: nel Magazzino hanno altri nomi, quindi sono CANDIDATI
+ * da confermare (non c'è un campo che li identifichi con certezza).
+ * Giunti: "Nastro microforato" (carta microforata); alternative: "Banda armata" NAS-AKI-128, "Nastro in fibra di vetro" NAS-KNA-273.
+ * Guarnizione: "Nastro Monoadesivo" Akifix da 50 o 70 mm (alternativa: biadesivo NAS-AKI-130/131).
+ */
+export const NASTRO_GIUNTI_MAGAZZINO: ArticoloMagazzino = { codice: "NAS-NUL-134", nome: "Nastro microforato", marca: "MULTI" };
+export const GUARNIZIONE_MAGAZZINO: { codice: string; nome: string; larghezzaMm: number }[] = [
+  { codice: "NAS-AKI-132", nome: "Nastro Monoadesivo 50 mm", larghezzaMm: 50 },
+  { codice: "NAS-AKI-133", nome: "Nastro Monoadesivo 70 mm", larghezzaMm: 70 },
+];

@@ -81,6 +81,8 @@ export type OpzioniFinitura = {
   nastroMMqFaccia?: number;
   /** Codice dello stucco nel Magazzino */
   codiceStucco?: string;
+  /** Codice del nastro per giunti nel Magazzino */
+  codiceNastro?: string;
 };
 
 /** Stucco, nastro e rasatura per una superficie di facce a vista. */
@@ -123,6 +125,7 @@ export function calcolaFinitura(facceMq: number, o: OpzioniFinitura): Voce[] {
       descrizione: `rotolo da ${o.confezioneNastroM} m`,
       numero: arrotondaSu(nastro / o.confezioneNastroM),
     },
+    codice: o.codiceNastro,
   });
   return voci;
 }

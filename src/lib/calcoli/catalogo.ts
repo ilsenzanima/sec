@@ -8,6 +8,7 @@
 
 import {
   CODICE_LASTRA_STANDARD,
+  GUARNIZIONE_MAGAZZINO,
   GUIDE_MAGAZZINO,
   LANE_MAGAZZINO,
   LASTRE_MAGAZZINO,
@@ -22,29 +23,52 @@ export type Lastra = {
   codice: string;
   nome: string;
   marca: string;
-  /** Larghezza (m) */
+  /** Larghezza (m); 0 se non è indicata nel Magazzino */
   larghezzaM: number;
-  /** Altezza (m) */
+  /** Altezza (m); 0 se non è indicata nel Magazzino */
   altezzaM: number;
-  /** Spessore (mm) */
+  /** Spessore (mm); 0 se non è indicato nel Magazzino */
   spessoreMm: number;
 };
 
+export const superficieLastraMq = (l: Lastra) => l.larghezzaM * l.altezzaM;
+
 const fmtMm = (n: number) => String(n).replace(".", ",");
 
-/** Lastre di cartongesso del Magazzino */
+/** Tutte le lastre del Magazzino (categoria "Lastre") */
 export const LASTRE_PREDEFINITE: Lastra[] = LASTRE_MAGAZZINO.map((l) => ({
   codice: l.codice,
-  nome: `${l.nome} (${l.marca}) ${(l.larghezzaMm / 1000).toFixed(2).replace(".", ",")} x ${(l.lunghezzaMm / 1000).toFixed(2).replace(".", ",")} m, ${fmtMm(l.spessoreMm)} mm`,
+  nome:
+    l.larghezzaMm && l.lunghezzaMm && l.spessoreMm
+      ? `${l.nome} (${l.marca}) ${(l.larghezzaMm / 1000).toFixed(2).replace(".", ",")} x ${(l.lunghezzaMm / 1000).toFixed(2).replace(".", ",")} m, ${fmtMm(l.spessoreMm)} mm`
+      : `${l.nome} (${l.marca}) - misure non indicate nel Magazzino`,
   marca: l.marca,
-  larghezzaM: l.larghezzaMm / 1000,
-  altezzaM: l.lunghezzaMm / 1000,
-  spessoreMm: l.spessoreMm,
+  larghezzaM: (l.larghezzaMm ?? 0) / 1000,
+  altezzaM: (l.lunghezzaMm ?? 0) / 1000,
+  spessoreMm: l.spessoreMm ?? 0,
 }));
+
+const normalizza = (t: string) => t.toLowerCase().replace(/,/g, ".").replace(/×/g, "x");
+
+/**
+ * Cerca tra le lastre: ogni parola scritta deve comparire nel codice, nel nome, nella marca, nello spessore
+ * o nelle misure (es. "gyproc 12,5", "1200x2500", "2,5 m", "promat 15").
+ */
+export function cercaLastre(testo: string, lastre: Lastra[] = LASTRE_PREDEFINITE): Lastra[] {
+  const parole = normalizza(testo).split(/\s+/).filter(Boolean);
+  if (parole.length === 0) return lastre;
+  return lastre.filter((l) => {
+    const mm = `${Math.round(l.larghezzaM * 1000)}x${Math.round(l.altezzaM * 1000)}`;
+    const m = `${l.larghezzaM}x${l.altezzaM}`;
+    const sp = `${l.spessoreMm} mm`;
+    const mq = `${Math.round(superficieLastraMq(l) * 100) / 100} mq`;
+    const pagliaio = normalizza(`${l.codice} ${l.nome} ${l.marca} ${sp} ${mm} ${m} ${l.larghezzaM * 1000} ${l.altezzaM * 1000} ${l.altezzaM} ${mq}`);
+    return parole.every((p) => pagliaio.includes(p));
+  });
+}
 
 export const LASTRA_STANDARD: Lastra = LASTRE_PREDEFINITE.find((l) => l.codice === CODICE_LASTRA_STANDARD) ?? LASTRE_PREDEFINITE[0];
 
-export const superficieLastraMq = (l: Lastra) => l.larghezzaM * l.altezzaM;
 
 /** Elenco delle lastre del Magazzino. */
 export async function elencoLastre(): Promise<Lastra[]> {
@@ -87,5 +111,10 @@ export function laneCheStanno(spessoreMassimoMm: number): LanaMagazzino[] {
   return LANE_MAGAZZINO.filter((l) => l.spessoreMm <= spessoreMassimoMm + 1e-9).sort((a, b) => b.spessoreMm - a.spessoreMm);
 }
 
-export { LANE_MAGAZZINO, STUCCO_MAGAZZINO } from "./catalogo-magazzino";
+/** Guarnizione delle guide: monoadesivo da 50 mm per guide fino a 50, da 70 mm oltre */
+export function guarnizioneGuida(animaGuidaMm: number) {
+  return animaGuidaMm <= 50 ? GUARNIZIONE_MAGAZZINO[0] : GUARNIZIONE_MAGAZZINO[1];
+}
+
+export { LANE_MAGAZZINO, STUCCO_MAGAZZINO, NASTRO_GIUNTI_MAGAZZINO } from "./catalogo-magazzino";
 export type { LanaMagazzino } from "./catalogo-magazzino";

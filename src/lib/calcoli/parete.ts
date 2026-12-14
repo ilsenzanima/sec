@@ -28,7 +28,7 @@ import {
   type LivelloFinitura,
   type Voce,
 } from "./comuni";
-import { LANE_MAGAZZINO, STUCCO_MAGAZZINO, articoloVite, barreGuida, barreMontante, codiceBarra, laneCheStanno, LUNGHEZZE_VITI_MAGAZZINO } from "./catalogo";
+import { LANE_MAGAZZINO, STUCCO_MAGAZZINO, articoloVite, guarnizioneGuida, NASTRO_GIUNTI_MAGAZZINO, barreGuida, barreMontante, codiceBarra, laneCheStanno, LUNGHEZZE_VITI_MAGAZZINO } from "./catalogo";
 import { REGOLE_DEFAULT, interasseVitiCm, type Regole } from "./regole";
 
 export type Apertura = {
@@ -524,9 +524,10 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   voci.push({
     id: "guarnizione",
     nome: "Nastro di guarnizione sulle guide",
+    codice: guarnizioneGuida(profilo.animaMm).codice,
     quantita: arrotonda(guarnizioneM),
     unita: "m",
-    dettaglio: "polietilene espanso mono/biadesivo sull'anima delle guide",
+    dettaglio: `sull'anima delle guide; articolo del Magazzino da confermare: ${guarnizioneGuida(profilo.animaMm).nome}`,
     confezione: {
       descrizione: `rotolo da ${p.confezioneGuarnizioneM} m`,
       numero: arrotondaSu(guarnizioneM / p.confezioneGuarnizioneM),
@@ -616,12 +617,13 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       stuccoKgMqFaccia: rg.stuccoKgMqFaccia,
       nastroMMqFaccia: rg.nastroGiuntiMMqFaccia,
       codiceStucco: STUCCO_MAGAZZINO.codice,
+      codiceNastro: NASTRO_GIUNTI_MAGAZZINO.codice,
     }),
   );
   if (p.livelloFinitura === "Q3" || p.livelloFinitura === "Q4") {
     avvisi.push(`Finitura ${p.livelloFinitura}: il consumo di rasatura non è nei manuali, è una regola modificabile (${p.rasaturaKgMq ?? (p.livelloFinitura === "Q3" ? rg.rasaturaQ3KgMqFaccia : rg.rasaturaQ4KgMqFaccia)} kg/m² per faccia).`);
   }
-  avvisi.push("Nastro per giunti e nastro di guarnizione non hanno un articolo preciso nel Magazzino: i consumi sono regole modificabili.");
+  avvisi.push("Nastro per giunti (Nastro microforato) e guarnizione delle guide (Nastro Monoadesivo) sono articoli del Magazzino da confermare: hanno altri nomi. I consumi sono regole modificabili.");
   if (p.aperture.length > 0) {
     avvisi.push("Aperture: profili di rinforzo (stipiti doppi, traversi) e montanti corti sono una stima basata sugli schemi tipici di posa; verifica con il progetto. Per porte tagliafuoco o pesanti servono profili speciali (es. asolato da 2 mm).");
   }

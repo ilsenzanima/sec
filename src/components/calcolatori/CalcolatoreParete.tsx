@@ -15,6 +15,7 @@ import {
   superficieLastraMq,
   validaParametri,
   type Apertura,
+  type Lastra,
   type LivelloFinitura,
   type ParametriParete,
   type TipoMontante,
@@ -23,6 +24,7 @@ import { SezioneParete, VistaFrontaleParete } from "./Disegni";
 import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
 import AggiungiLavorazione from "./AggiungiLavorazione";
+import SelettoreLastra from "./SelettoreLastra";
 import { useRegole } from "./useRegole";
 import { Avvisi, Campo, Selettore, Spunta, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
@@ -79,19 +81,23 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale, incorpor
   const [lana, setLana] = useState(true);
   const [lanaCodice, setLanaCodice] = useState("auto");
   const [lati, setLati] = useState<"auto" | "1" | "2">("auto");
-  const [lastra, setLastra] = useState(String(LASTRE_PREDEFINITE.findIndex((l) => l.codice === LASTRA_STANDARD.codice)));
+  const [lastra, setLastra] = useState(LASTRA_STANDARD.codice);
 
-  const scegliLastra = (indice: string) => {
-    setLastra(indice);
-    const l = LASTRE_PREDEFINITE[Number(indice)];
-    if (l) setT((x) => ({ ...x, spessoreLastra: aTesto(l.spessoreMm), superficieLastra: aTesto(Math.round(superficieLastraMq(l) * 100) / 100) }));
+  const scegliLastra = (l: Lastra) => {
+    setLastra(l.codice);
+    // se nel Magazzino mancano le misure restano quelle già scritte
+    setT((x) => ({
+      ...x,
+      spessoreLastra: l.spessoreMm > 0 ? aTesto(l.spessoreMm) : x.spessoreLastra,
+      superficieLastra: superficieLastraMq(l) > 0 ? aTesto(Math.round(superficieLastraMq(l) * 100) / 100) : x.superficieLastra,
+    }));
   };
   // se l'operatore corregge a mano spessore o superficie la lastra non è più quella del Magazzino
   const correggiLastra = (k: "spessoreLastra" | "superficieLastra") => (v: string) => {
     imposta(k)(v);
     setLastra("personalizzata");
   };
-  const lastraScelta = LASTRE_PREDEFINITE[Number(lastra)];
+  const lastraScelta = LASTRE_PREDEFINITE.find((l) => l.codice === lastra);
 
   const aggiornaApertura = (i: number, k: keyof AperturaTesto, v: string) =>
     setAperture((l) => l.map((a, j) => (j === i ? { ...a, [k]: v } : a)));
@@ -336,15 +342,7 @@ export default function CalcolatoreParete({ tipo, progettoId, iniziale, incorpor
               ]}
             />
             <Campo etichetta="Strati di lastre per lato" valore={t.strati} onChange={imposta("strati")} aiuto="1 = lastra semplice, 2 = doppia lastra." />
-            <Selettore
-              etichetta="Lastra (dal Magazzino)"
-              valore={lastra}
-              onChange={scegliLastra}
-              opzioni={[
-                ...LASTRE_PREDEFINITE.map((l, i) => ({ valore: String(i), testo: `${l.codice} · ${l.nome}` })),
-                ...(lastra === "personalizzata" ? [{ valore: "personalizzata", testo: "Misure modificate a mano" }] : []),
-              ]}
-            />
+            <SelettoreLastra valore={lastra} onChange={scegliLastra} />
             <Campo etichetta="Spessore lastra" unita="mm" valore={t.spessoreLastra} onChange={correggiLastra("spessoreLastra")} />
             <Campo etichetta="Superficie lastra" unita="mq" valore={t.superficieLastra} onChange={correggiLastra("superficieLastra")} />
             <Selettore etichetta="Finitura" valore={finitura} onChange={setFinitura} opzioni={FINITURE} />

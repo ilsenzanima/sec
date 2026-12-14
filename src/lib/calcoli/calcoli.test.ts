@@ -260,3 +260,20 @@ test("le aperture si confrontano con la larghezza totale dei tratti", () => {
   const ok = validaParametri({ ...PARAMETRI_DEFAULT, larghezza: 1, tratti: [{ larghezzaM: 3, altezzaM: 2.7 }], aperture: [{ tipo: "porta", larghezzaM: 2, altezzaM: 2.1, quotaDavanzaleM: 0, quantita: 1 }] });
   assert.equal(ok.length, 0);
 });
+
+import { LASTRE_PREDEFINITE, cercaLastre } from "./index";
+
+test("lastre: tutte le 41 del Magazzino, senza codici doppi", () => {
+  assert.equal(LASTRE_PREDEFINITE.length, 41);
+  assert.equal(new Set(LASTRE_PREDEFINITE.map((l) => l.codice)).size, 41);
+});
+
+test("ricerca lastre: nome, codice, marca, spessore e misure", () => {
+  assert.equal(cercaLastre("").length, 41);
+  assert.ok(cercaLastre("fireline").every((l) => l.nome.toLowerCase().includes("fireline")));
+  assert.equal(cercaLastre("LAS-SIN-079").length, 1);
+  assert.ok(cercaLastre("siniat 15").every((l) => l.marca === "Siniat" && l.spessoreMm === 15));
+  assert.ok(cercaLastre("1200x2500").length > 5);
+  assert.ok(cercaLastre("2,5 gyproc").length >= 1);
+  assert.equal(cercaLastre("zzzz").length, 0);
+});

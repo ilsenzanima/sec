@@ -7,6 +7,7 @@ import {
   calcolaControsoffitto,
   superficieLastraMq,
   validaParametriControsoffitto,
+  type Lastra,
   type LivelloFinitura,
   type ParametriControsoffitto,
   type SistemaControsoffitto,
@@ -14,6 +15,7 @@ import {
 import { PiantaControsoffitto, SezioneControsoffitto } from "./Disegni";
 import type { MisureIniziali } from "@/lib/calcoli/iniziale";
 import SalvaNelProgetto from "./SalvaNelProgetto";
+import SelettoreLastra from "./SelettoreLastra";
 import { Avvisi, Campo, Selettore, TabellaVoci, aNumero, aNumeroOpz, aTesto, fmt } from "./campi";
 
 export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { progettoId?: string; iniziale?: MisureIniziali }) {
@@ -40,12 +42,16 @@ export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { pr
   const imposta = (k: keyof typeof t) => (v: string) => setT((x) => ({ ...x, [k]: v }));
   const [sistema, setSistema] = useState<SistemaControsoffitto>("singola");
   const [finitura, setFinitura] = useState<LivelloFinitura>("Q2");
-  const [lastra, setLastra] = useState("0");
+  const [lastra, setLastra] = useState(LASTRE_PREDEFINITE[0].codice);
 
-  const scegliLastra = (indice: string) => {
-    setLastra(indice);
-    const l = LASTRE_PREDEFINITE[Number(indice)];
-    if (l) setT((x) => ({ ...x, spessoreLastra: aTesto(l.spessoreMm), superficieLastra: aTesto(superficieLastraMq(l)) }));
+  const scegliLastra = (l: Lastra) => {
+    setLastra(l.codice);
+    // se nel Magazzino mancano le misure restano quelle già scritte
+    setT((x) => ({
+      ...x,
+      spessoreLastra: l.spessoreMm > 0 ? aTesto(l.spessoreMm) : x.spessoreLastra,
+      superficieLastra: superficieLastraMq(l) > 0 ? aTesto(Math.round(superficieLastraMq(l) * 100) / 100) : x.superficieLastra,
+    }));
   };
 
   const parametri: ParametriControsoffitto = useMemo(
@@ -106,12 +112,7 @@ export default function CalcolatoreControsoffitto({ progettoId, iniziale }: { pr
             { valore: "doppia", testo: "Doppia orditura (ribassato)" },
           ]}
         />
-        <Selettore
-          etichetta="Lastra"
-          valore={lastra}
-          onChange={scegliLastra}
-          opzioni={LASTRE_PREDEFINITE.map((l, i) => ({ valore: String(i), testo: l.nome }))}
-        />
+        <SelettoreLastra valore={lastra} onChange={scegliLastra} />
         <Campo etichetta="Strati di lastre" valore={t.strati} onChange={imposta("strati")} />
         <Campo
           etichetta="Carichi aggiuntivi"
