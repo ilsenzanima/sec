@@ -106,6 +106,7 @@ export function TabellaVoci({ voci }: { voci: Voce[] }) {
             <tr key={v.id}>
               <td>
                 {v.nome} {v.stima && <span className="badge">stima</span>}
+                {v.codice && <span className="muted small"> · {v.codice}</span>}
               </td>
               <td className="nowrap">
                 {fmt(v.quantita)} {v.unita}

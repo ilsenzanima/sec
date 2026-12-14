@@ -172,3 +172,108 @@ test("resoconto: somma le voci con stesso nome e unità", () => {
   assert.equal(t.find((v) => v.nome === "Lastre")?.quantita, 5);
   assert.equal(t.length, 3);
 });
+
+/* --- Regole, tratti, montante 49x27, materiali del Magazzino --- */
+import { REGOLE_DEFAULT, altezzaA, regoleComplete, trattiParete } from "./index";
+
+test("montante 49x27: spessore = guida 28 + lastre, con la schiena verso la lastra", () => {
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT, tipo: "controparete", sezione: "M49x27", spessoreLastraMm: 12.5 });
+  assert.equal(r.struttura.spessori.guidaMm, 28);
+  assert.equal(r.struttura.spessori.montanteMm, 27);
+  assert.equal(r.struttura.spessoreFinitoMm, 28 + 12.5);
+  assert.equal(r.struttura.schienaVersoLastra, true);
+  assert.equal(r.voci.find((v) => v.id === "guide")?.codice, "GUI-----241"); // barra da 3 m
+});
+
+test("spessore: guida + lastre su tutti i lati rivestiti", () => {
+  const due = calcolaParete({ ...PARAMETRI_DEFAULT, sezione: "C75", stratiPerLato: 2, spessoreLastraMm: 12.5 });
+  assert.equal(due.struttura.spessoreFinitoMm, 75 + 2 * 2 * 12.5);
+  const uno = calcolaParete({ ...PARAMETRI_DEFAULT, sezione: "C75", lati: 1 });
+  assert.equal(uno.struttura.spessoreFinitoMm, 75 + 12.5);
+});
+
+test("passo e profilo di partenza vengono dalle Regole e si possono cambiare", () => {
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT });
+  assert.equal(r.struttura.passoCm, 60);
+  assert.equal(r.struttura.sezione, "C75");
+  const m = calcolaParete({ ...PARAMETRI_DEFAULT, regole: { ...REGOLE_DEFAULT, passoMontantiCm: 40, profiloParete: "C100" } });
+  assert.equal(m.struttura.passoCm, 40);
+  assert.equal(m.struttura.sezione, "C100");
+});
+
+test("regole: valori non validi tornano al default", () => {
+  const r = regoleComplete({ passoMontantiCm: -3, sfridoPercentuale: "abc", stuccoKgMqFaccia: 0.5, profiloParete: "C99" });
+  assert.equal(r.passoMontantiCm, 60);
+  assert.equal(r.sfridoPercentuale, 5);
+  assert.equal(r.stuccoKgMqFaccia, 0.5);
+  assert.equal(r.profiloParete, "C75");
+});
+
+test("regole: stucco e nastro cambiano il consumo", () => {
+  const base = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, larghezza: 10, sfridoPercentuale: 0 });
+  const piu = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, larghezza: 10, sfridoPercentuale: 0, regole: { ...REGOLE_DEFAULT, stuccoKgMqFaccia: 0.5, nastroGiuntiMMqFaccia: 1.5 } });
+  assert.equal(voce(base, "stucco"), 21);
+  assert.equal(voce(piu, "stucco"), 30);
+  assert.equal(voce(piu, "nastro-giunti"), 90);
+});
+
+test("viti: interasse delle Regole (strato singolo 25 cm) e articoli del Magazzino", () => {
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 2.7, larghezza: 4, sfridoPercentuale: 0 });
+  const v = r.voci.find((x) => x.id === "viti-25")!;
+  assert.equal(v.codice, "VIT-NUL-903");
+  const attese = (1 / 0.6 + 2 / 2.7) * (100 / 25) * 10.8 * 2;
+  assert.ok(Math.abs(v.quantita - Math.ceil(attese)) <= 1);
+  const radi = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 2.7, larghezza: 4, sfridoPercentuale: 0, regole: { ...REGOLE_DEFAULT, viteInterasseStratoSingoloCm: 50 } });
+  assert.ok((radi.voci.find((x) => x.id === "viti-25")!.quantita) < v.quantita);
+});
+
+test("lana dal Magazzino: spessore che sta nel profilo; con il 49x27 non ce n'è", () => {
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT, sezione: "C75" });
+  assert.equal(r.voci.find((v) => v.id === "lana")?.codice, "LAN-ROC-253"); // 60 mm
+  const p = calcolaParete({ ...PARAMETRI_DEFAULT, tipo: "controparete", sezione: "M49x27" });
+  assert.equal(p.voci.find((v) => v.id === "lana")?.codice, undefined);
+  assert.ok(p.avvisi.some((a) => a.includes("non c'è lana")));
+});
+
+test("lastra scelta dal Magazzino compare nella distinta", () => {
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT, lastraCodice: "LAS-GYP-368", lastraNome: "Lastra GyprocA" });
+  const l = r.voci.find((v) => v.id === "lastre")!;
+  assert.equal(l.codice, "LAS-GYP-368");
+});
+
+test("tratti: spiovente, trapezio con gradino e larghezza totale", () => {
+  // due tratti: 2 m alti 3 m, poi 2 m alti 2 m  => area 10 m²
+  const r = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, larghezza: 2, tratti: [{ larghezzaM: 2, altezzaM: 2 }], sfridoPercentuale: 0 });
+  assert.equal(r.larghezzaTotaleM, 4);
+  assert.equal(r.superficieLordaMq, 10);
+  assert.ok(r.avvisi.some((a) => a.includes("gradino")));
+  const G = { altezza: 3, larghezza: 2, tratti: [{ larghezzaM: 2, altezzaM: 2 }] };
+  assert.equal(altezzaA(G, 1), 3);
+  assert.equal(altezzaA(G, 3), 2);
+  assert.equal(trattiParete(G).length, 2);
+  // spiovente in un solo tratto: altezza che scende da 3 a 2
+  const sp = calcolaParete({ ...PARAMETRI_DEFAULT, altezza: 3, altezzaFine: 2, larghezza: 4, sfridoPercentuale: 0 });
+  assert.equal(sp.superficieLordaMq, 10);
+});
+
+test("le aperture si confrontano con la larghezza totale dei tratti", () => {
+  const ok = validaParametri({ ...PARAMETRI_DEFAULT, larghezza: 1, tratti: [{ larghezzaM: 3, altezzaM: 2.7 }], aperture: [{ tipo: "porta", larghezzaM: 2, altezzaM: 2.1, quotaDavanzaleM: 0, quantita: 1 }] });
+  assert.equal(ok.length, 0);
+});
+
+import { LASTRE_PREDEFINITE, cercaLastre } from "./index";
+
+test("lastre: tutte le 41 del Magazzino, senza codici doppi", () => {
+  assert.equal(LASTRE_PREDEFINITE.length, 41);
+  assert.equal(new Set(LASTRE_PREDEFINITE.map((l) => l.codice)).size, 41);
+});
+
+test("ricerca lastre: nome, codice, marca, spessore e misure", () => {
+  assert.equal(cercaLastre("").length, 41);
+  assert.ok(cercaLastre("fireline").every((l) => l.nome.toLowerCase().includes("fireline")));
+  assert.equal(cercaLastre("LAS-SIN-079").length, 1);
+  assert.ok(cercaLastre("siniat 15").every((l) => l.marca === "Siniat" && l.spessoreMm === 15));
+  assert.ok(cercaLastre("1200x2500").length > 5);
+  assert.ok(cercaLastre("2,5 gyproc").length >= 1);
+  assert.equal(cercaLastre("zzzz").length, 0);
+});

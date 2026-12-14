@@ -4,3 +4,4 @@ export * from "./dati";
 export * from "./parete";
 export * from "./controsoffitto";
 export * from "./catalogo";
+export * from "./regole";
