@@ -28,7 +28,7 @@ import {
   type LivelloFinitura,
   type Voce,
 } from "./comuni";
-import { LANE_MAGAZZINO, STUCCO_MAGAZZINO, articoloVite, guarnizioneGuida, NASTRO_GIUNTI_MAGAZZINO, barreGuida, barreMontante, codiceBarra, laneCheStanno, LUNGHEZZE_VITI_MAGAZZINO } from "./catalogo";
+import { LANE_MAGAZZINO, STUCCO_MAGAZZINO, articoloVite, barreGuida, barreMontante, codiceBarra, laneCheStanno, LUNGHEZZE_VITI_MAGAZZINO } from "./catalogo";
 import { REGOLE_DEFAULT, interasseVitiCm, type Regole } from "./regole";
 
 export type Apertura = {
@@ -264,7 +264,7 @@ export function validaParametri(p: ParametriParete): string[] {
     { valore: p.confezioneVitiPezzi, nome: "La confezione delle viti" },
     { valore: p.confezioneStuccoKg, nome: "La confezione dello stucco" },
     { valore: p.confezioneNastroM, nome: "Il rotolo di nastro" },
-    { valore: p.confezioneGuarnizioneM, nome: "Il rotolo di guarnizione" },
+    { valore: p.confezioneGuarnizioneM, nome: "Il rotolo di isolante per struttura" },
   ]);
   if (p.passoMontantiCm !== null && (!Number.isFinite(p.passoMontantiCm) || p.passoMontantiCm <= 0)) {
     errori.push("Il passo dei montanti deve essere un numero maggiore di zero (o lascialo vuoto per il valore delle Regole).");
@@ -523,11 +523,10 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
   const guarnizioneM = L + guidaAlto;
   voci.push({
     id: "guarnizione",
-    nome: "Nastro di guarnizione sulle guide",
-    codice: guarnizioneGuida(profilo.animaMm).codice,
+    nome: "Isolante per struttura",
     quantita: arrotonda(guarnizioneM),
     unita: "m",
-    dettaglio: `sull'anima delle guide; articolo del Magazzino da confermare: ${guarnizioneGuida(profilo.animaMm).nome}`,
+    dettaglio: "nastro sull'anima delle guide, lungo quanto le guide in alto e in basso",
     confezione: {
       descrizione: `rotolo da ${p.confezioneGuarnizioneM} m`,
       numero: arrotondaSu(guarnizioneM / p.confezioneGuarnizioneM),
@@ -617,13 +616,11 @@ export function calcolaParete(p: ParametriParete): RisultatoParete {
       stuccoKgMqFaccia: rg.stuccoKgMqFaccia,
       nastroMMqFaccia: rg.nastroGiuntiMMqFaccia,
       codiceStucco: STUCCO_MAGAZZINO.codice,
-      codiceNastro: NASTRO_GIUNTI_MAGAZZINO.codice,
     }),
   );
   if (p.livelloFinitura === "Q3" || p.livelloFinitura === "Q4") {
     avvisi.push(`Finitura ${p.livelloFinitura}: il consumo di rasatura non è nei manuali, è una regola modificabile (${p.rasaturaKgMq ?? (p.livelloFinitura === "Q3" ? rg.rasaturaQ3KgMqFaccia : rg.rasaturaQ4KgMqFaccia)} kg/m² per faccia).`);
   }
-  avvisi.push("Nastro per giunti (Nastro microforato) e guarnizione delle guide (Nastro Monoadesivo) sono articoli del Magazzino da confermare: hanno altri nomi. I consumi sono regole modificabili.");
   if (p.aperture.length > 0) {
     avvisi.push("Aperture: profili di rinforzo (stipiti doppi, traversi) e montanti corti sono una stima basata sugli schemi tipici di posa; verifica con il progetto. Per porte tagliafuoco o pesanti servono profili speciali (es. asolato da 2 mm).");
   }

@@ -138,15 +138,3 @@ export const LANE_MAGAZZINO: LanaMagazzino[] = [
 
 /** Altri articoli: nel Magazzino c'è un solo stucco per giunti da usare come riferimento */
 export const STUCCO_MAGAZZINO: ArticoloMagazzino = { codice: "STU-SIN-114", nome: "Stucco P25", marca: "Siniat" };
-
-/**
- * Nastro per giunti in carta e guarnizione delle guide: nel Magazzino hanno altri nomi, quindi sono CANDIDATI
- * da confermare (non c'è un campo che li identifichi con certezza).
- * Giunti: "Nastro microforato" (carta microforata); alternative: "Banda armata" NAS-AKI-128, "Nastro in fibra di vetro" NAS-KNA-273.
- * Guarnizione: "Nastro Monoadesivo" Akifix da 50 o 70 mm (alternativa: biadesivo NAS-AKI-130/131).
- */
-export const NASTRO_GIUNTI_MAGAZZINO: ArticoloMagazzino = { codice: "NAS-NUL-134", nome: "Nastro microforato", marca: "MULTI" };
-export const GUARNIZIONE_MAGAZZINO: { codice: string; nome: string; larghezzaMm: number }[] = [
-  { codice: "NAS-AKI-132", nome: "Nastro Monoadesivo 50 mm", larghezzaMm: 50 },
-  { codice: "NAS-AKI-133", nome: "Nastro Monoadesivo 70 mm", larghezzaMm: 70 },
-];

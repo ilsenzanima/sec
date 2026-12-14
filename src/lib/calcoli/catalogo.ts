@@ -8,7 +8,6 @@
 
 import {
   CODICE_LASTRA_STANDARD,
-  GUARNIZIONE_MAGAZZINO,
   GUIDE_MAGAZZINO,
   LANE_MAGAZZINO,
   LASTRE_MAGAZZINO,
@@ -111,10 +110,5 @@ export function laneCheStanno(spessoreMassimoMm: number): LanaMagazzino[] {
   return LANE_MAGAZZINO.filter((l) => l.spessoreMm <= spessoreMassimoMm + 1e-9).sort((a, b) => b.spessoreMm - a.spessoreMm);
 }
 
-/** Guarnizione delle guide: monoadesivo da 50 mm per guide fino a 50, da 70 mm oltre */
-export function guarnizioneGuida(animaGuidaMm: number) {
-  return animaGuidaMm <= 50 ? GUARNIZIONE_MAGAZZINO[0] : GUARNIZIONE_MAGAZZINO[1];
-}
-
-export { LANE_MAGAZZINO, STUCCO_MAGAZZINO, NASTRO_GIUNTI_MAGAZZINO } from "./catalogo-magazzino";
+export { LANE_MAGAZZINO, STUCCO_MAGAZZINO } from "./catalogo-magazzino";
 export type { LanaMagazzino } from "./catalogo-magazzino";
